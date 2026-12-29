@@ -1,4 +1,4 @@
-# Module Manager — selective Phase 1–7 installation (experimental)
+# Module Manager — selective Phase 1–8 installation (experimental)
 
 Keep the original Orchestrator-skills, its project Skills, hooks, workflow, Tier rules and standalone Factory script paths unchanged. The optional Module Manager installs only the selected Factory runtime files plus required dependencies into a separate private directory. It is not an OS sandbox, authority/approval system, or an installer of external services. No model, credential, network request, Git mutation, Docker build, service installation or store deployment occurs during configuration and installation. The existing project and user-owned runtime roots remain separate. WSL2/Linux and Python 3.10+ (stdlib only).
 
@@ -14,6 +14,7 @@ Keep the original Orchestrator-skills, its project Skills, hooks, workflow, Tier
 | `nightly_scheduler` | 5 | docker_backend | `nightly` |
 | `multimedia_manager` | 6 | worktree_manager | `assets`, `image-check`, `audio-check` |
 | `release_manager` | 7 | core | `release` |
+| `deployment_manager` | 8 | core | `deploy`, `compose-deploy` |
 
 Core includes shared Git validation, scoped diff/state/lock/receipt primitives and Module Manager. Existing project lifecycle Skills are **not replaced or copied** by this bundle. Phase 2 originally added the audio mechanical check; both audio and image checks now belong to multimedia. Media generation remains a manual subscription-surface handoff. Multimedia no longer requires the coding launcher (but does require worktree coordination for publication). Release no longer imports the worktree scheduler or worker launcher: Codemagic operations can be installed independently. Nightly can operate without multimedia; if an existing asset store cannot be read by the optional module, its asset report is explicitly unavailable. The selected Docker build context includes the shared runtime dependency. No new Python packages.
 
@@ -37,7 +38,7 @@ python3 -B scripts/factory_modules.py verify --bundle "$BUNDLE"
 python3 -B scripts/factory_modules.py run --bundle "$BUNDLE" release -- --help
 ```
 
-Profiles: `minimal` (core only), `review`, `development` (Docker + prerequisites, no nightly), `nightly`, `multimedia`, `release`, `mobile_game` and `full`. Use `configure --profile minimal --module worktree_manager --module multimedia_manager ...` for custom selection. To deselect an independent module use `--disable release_manager` (e.g., from full); if another selected module requires it, configure fails and reports the dependency conflict. Example config: [modules.example.yaml](../../templates/factory/modules.example.yaml).
+Profiles: `minimal` (core only), `review`, `development` (Docker + prerequisites, no nightly), `nightly`, `multimedia`, `release`, `deployment`, `web_service`, `mobile_game` and `full`. Use `configure --profile minimal --module worktree_manager --module multimedia_manager ...` for custom selection. To deselect an independent module use `--disable release_manager` (e.g., from full); if another selected module requires it, configure fails and reports the dependency conflict. Example config: [modules.example.yaml](../../templates/factory/modules.example.yaml).
 
 `install` copies exactly the fixed allowlisted files of resolved modules. All files are read and hashed first, then installed to a new owner-only bundle (0700); the final lock pins the configuration and SHA256 of installed files. Incomplete bundles lack a valid lock. `verify` checks exact files and directories, no symlinks, and hashes, so accidental drift/foreign files are rejected. No external dependencies downloaded; the catalog lists prerequisites, which the operator provisions after review. Runtime state, approvals, credentials, logs, asset files and project checkout are **not** copied. The lock is local integrity evidence, not a signature or a malicious same-user defense. Trust the source checkout, owner and OS boundary. Do not mount the bundle or its config/approvals into workers.
 

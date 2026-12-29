@@ -1,0 +1,9 @@
+{
+  "id": "example-server-release-001",
+  "repository": "YOUR_OWNER/YOUR_REPO",
+  "target": "on-premise",
+  "tag": "factory-deploy/server-release-001",
+  "commit": "REPLACE_WITH_FULL_GIT_COMMIT_SHA",
+  "workflow_sha256": "REPLACE_WITH_SHA256_OF_FACTORY_DEPLOY_STAGING_YML_AT_TAG",
+  "image": "ghcr.io/your-owner/your-app@sha256:REPLACE_WITH_ACTUAL_IMAGE_DIGEST"
+}

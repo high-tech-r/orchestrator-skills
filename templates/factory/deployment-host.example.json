@@ -1,0 +1,10 @@
+{
+  "repository": "YOUR_OWNER/YOUR_REPO",
+  "environment": "staging",
+  "compose_file": "/absolute/preprovisioned/staging/compose.yaml",
+  "compose_sha256": "REPLACE_WITH_SHA256_OF_TRUSTED_COMPOSE_FILE",
+  "project": "example-staging",
+  "service": "api",
+  "image_repository": "ghcr.io/your-owner/your-app",
+  "health_seconds": 60
+}

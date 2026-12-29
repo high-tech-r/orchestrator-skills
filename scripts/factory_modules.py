@@ -88,6 +88,15 @@ CATALOG = {
         "description": "Independent internal mobile distribution; human production promotion handoff.",
         "requirements": ["trusted release runner", "approved tag and workflow", "Codemagic account for dispatch"],
     },
+    "deployment_manager": {
+        "phase": 8, "requires": ["core"],
+        "commands": {"deploy": "scripts/factory_deployment.py", "compose-deploy": "scripts/factory_compose_deploy.py"},
+        "files": ["scripts/factory_deployment.py", "scripts/factory_compose_deploy.py", "docs/factory/deployment.md",
+                  "templates/factory/deployment-plan.example.json", "templates/factory/deployment-host.example.json",
+                  "templates/factory/factory-deploy-staging.example.yml"],
+        "description": "GitHub Actions staging dispatch, pinned OCI image, single-service Compose rollback, manual production handoff.",
+        "requirements": ["trusted independent deployment runner", "GitHub Actions REST API 2026-03-10", "pre-provisioned host and Docker healthcheck"],
+    },
 }
 PROFILES = {
     "minimal": [],
@@ -96,6 +105,8 @@ PROFILES = {
     "nightly": ["nightly_scheduler"],
     "multimedia": ["multimedia_manager"],
     "release": ["release_manager"],
+    "deployment": ["deployment_manager"],
+    "web_service": ["nightly_scheduler", "deployment_manager"],
     "mobile_game": ["nightly_scheduler", "multimedia_manager", "release_manager"],
     "full": [name for name in CATALOG if name != "core"],
 }
