@@ -1,0 +1,14 @@
+---
+- name: Read-only staging host example
+  hosts: staging
+  gather_facts: false
+  tasks:
+    - name: Inspect OS marker
+      ansible.builtin.stat:
+        path: /etc/os-release
+      register: os_marker
+      changed_when: false
+    - name: Confirm expected file exists
+      ansible.builtin.assert:
+        that:
+          - os_marker.stat.exists

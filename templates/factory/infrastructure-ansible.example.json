@@ -1,0 +1,13 @@
+{
+  "id": "staging-host-check-001",
+  "engine": "ansible-playbook",
+  "executable": "/absolute/path/to/ansible-playbook",
+  "executable_sha256": "REPLACE_WITH_SHA256",
+  "commit": "REPLACE_WITH_COMMIT",
+  "directory": "infra/ansible",
+  "environment": "staging",
+  "credential_env": ["SSH_AUTH_SOCK"],
+  "timeout_seconds": 300,
+  "inventory": "inventory.ini",
+  "playbook": "check.yml"
+}

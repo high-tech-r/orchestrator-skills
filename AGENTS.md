@@ -20,3 +20,5 @@
 - Module Manager: docs/factory/modules.md. Selection is opt-in, fixed trusted catalog, side-by-side private bundles, no worker or release authority granted. Preserve old CLI compatibility, original project Skills and state. Never install unreviewed third-party plugin code or remove active runtimes.
 
 - Deployment Manager: docs/factory/deployment.md. Separate trusted staging controller/runner and exact approved protected tag, workflow and immutable image. Do not expose deployment credentials/host Docker to workers. No production dispatch, automatic infrastructure changes or DB rollback; actual workflow/health receipts and human production handoff required.
+
+- Infrastructure Manager: docs/factory/infrastructure.md. Use only an independent trusted operator staging runner and separately verified account/backend/inventory. Exact saved-plan digest, human review and distinct health confirmation; no worker credentials, destructive changes, production apply, auto-retry or Ansible apply. Never claim live IaC acceptance from test doubles.

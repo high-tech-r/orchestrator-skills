@@ -97,6 +97,16 @@ CATALOG = {
         "description": "GitHub Actions staging dispatch, pinned OCI image, single-service Compose rollback, manual production handoff.",
         "requirements": ["trusted independent deployment runner", "GitHub Actions REST API 2026-03-10", "pre-provisioned host and Docker healthcheck"],
     },
+    "infrastructure_manager": {
+        "phase": 9, "requires": ["core"],
+        "commands": {"infra": "scripts/factory_infrastructure.py"},
+        "files": ["scripts/factory_infrastructure.py", "docs/factory/infrastructure.md",
+                  "templates/factory/infrastructure-terraform.example.json", "templates/factory/infrastructure-ansible.example.json",
+                  "templates/factory/cloudflare-staging.example.tf", "templates/factory/ansible-staging.example.yml",
+                  "templates/factory/ansible-inventory.example.ini"],
+        "description": "Staging-only saved IaC plan approval and apply; Ansible simulation only.",
+        "requirements": ["trusted operator IaC runner", "pinned Terraform/OpenTofu or Ansible", "separate staging account/state"],
+    },
 }
 PROFILES = {
     "minimal": [],
@@ -106,6 +116,7 @@ PROFILES = {
     "multimedia": ["multimedia_manager"],
     "release": ["release_manager"],
     "deployment": ["deployment_manager"],
+    "infrastructure": ["infrastructure_manager"],
     "web_service": ["nightly_scheduler", "deployment_manager"],
     "mobile_game": ["nightly_scheduler", "multimedia_manager", "release_manager"],
     "full": [name for name in CATALOG if name != "core"],

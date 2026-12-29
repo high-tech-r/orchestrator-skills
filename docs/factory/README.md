@@ -1,10 +1,10 @@
-# Software Factory — Phases 1–8 (experimental, opt-in)
+# Software Factory — Phases 1–9 (experimental, opt-in)
 
 Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. Phase 2 adds real feature worktree provisioning, a durable dependency/approval coordinator and a mechanical PCM WAV validation gate. Phase 3 adds a bounded, opt-in CLI worker supervisor for trusted, separately isolated execution; real provider write access has not yet been validated. No production deployment.
 
 ## Optional module selection
 
-[Module Manager](modules.md) supports selective private installation of Phases 1–8, dependency resolution, bundle verification and a shared CLI/config format for a future Web UI. Legacy script entrypoints stay compatible; installing a module does not activate it or authorize any external action.
+[Module Manager](modules.md) supports selective private installation of Phases 1–9, dependency resolution, bundle verification and a shared CLI/config format for a future Web UI. Legacy script entrypoints stay compatible; installing a module does not activate it or authorize any external action.
 
 ## Requirements and observed environment
 
@@ -88,6 +88,10 @@ Phase 7 adds an opt-in private, operator-approved release ledger and Codemagic v
 ## Deployment Manager
 
 Phase 8 adds independent GitHub Actions staging dispatch, exact tag/workflow/image pins, durable run monitoring, explicit health receipts, and a trusted single-service Docker Compose staging adapter with verified rollback. Production remains an operator-approved same-artifact manual handoff. On-premise/cloud share the same transport; no infrastructure changes. See [deployment setup](deployment.md).
+
+## Infrastructure Manager
+
+Phase 9 adds a standalone staging-only IaC ledger: Terraform/OpenTofu saved-plan inspection, exact digest approval, guarded apply, and separate infrastructure verification; Ansible syntax/check/diff only. Cloudflare starter creates a test tunnel with a 404 catch-all, not DNS or production routing. See [infrastructure setup](infrastructure.md). No provider execution during installation, automatic rollback, or production apply. Live acceptance remains pending.
 
 ## Quality gates and acceptance
 
