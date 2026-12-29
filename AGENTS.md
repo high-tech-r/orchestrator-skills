@@ -24,3 +24,5 @@
 - Infrastructure Manager: docs/factory/infrastructure.md. Use only an independent trusted operator staging runner and separately verified account/backend/inventory. Exact saved-plan digest, human review and distinct health confirmation; no worker credentials, destructive changes, production apply, auto-retry or Ansible apply. Never claim live IaC acceptance from test doubles.
 
 - Operations Manager: docs/factory/operations.md. Optional trusted monitoring controller, read-only UptimeRobot key outside AI workers, no monitor mutation, raw log upload, production remediation or automatic worker activation. Review normalized incident candidates and obtain existing requirements/Gate 1 approvals before creating real development tasks. No live API or timer activation without explicit operator authorization.
+
+- Control Center: docs/factory/control-center.md. Local loopback only, operator-configured private source files, sanitized fixed-field projections, session authentication, no command/approval/installation endpoints. Never publish or tunnel this server, mount credentials into workers, or infer live health from old receipts.

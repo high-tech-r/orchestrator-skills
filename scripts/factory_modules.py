@@ -116,6 +116,14 @@ CATALOG = {
         "description": "Read-only UptimeRobot and normalized signals, deduplicated incident ledger, unapproved repair candidates.",
         "requirements": ["trusted monitoring controller", "optional UptimeRobot read-only key", "operator-approved check mapping"],
     },
+    "control_center": {
+        "phase": 11, "requires": ["core"],
+        "commands": {"control": "scripts/factory_control_center.py"},
+        "files": ["scripts/factory_control_center.py", "web/factory/index.html", "web/factory/style.css",
+                  "web/factory/app.js", "docs/factory/control-center.md", "templates/factory/control-center.example.json"],
+        "description": "Local authenticated read-only dashboard and module config planning/download.",
+        "requirements": ["trusted local operator", "browser", "private state files"],
+    },
 }
 PROFILES = {
     "minimal": [],
@@ -127,6 +135,7 @@ PROFILES = {
     "deployment": ["deployment_manager"],
     "infrastructure": ["infrastructure_manager"],
     "operations": ["operations_manager"],
+    "control_center": ["control_center"],
     "web_service": ["nightly_scheduler", "deployment_manager"],
     "mobile_game": ["nightly_scheduler", "multimedia_manager", "release_manager"],
     "full": [name for name in CATALOG if name != "core"],

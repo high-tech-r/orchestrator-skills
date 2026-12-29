@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "sources": [
+    {"id": "project-tasks", "kind": "tasks", "file": "/absolute/private/factory/state.json"},
+    {"id": "worker-run", "kind": "worker", "file": "/absolute/private/factory/runs/example/report.json"},
+    {"id": "nightly-run", "kind": "nightly", "file": "/absolute/private/factory/nightly/windows/2026-12-29.json"},
+    {"id": "project-assets", "kind": "assets", "file": "/absolute/private/factory/assets/state.json"},
+    {"id": "mobile-release", "kind": "release", "file": "/absolute/private/release/state.json"},
+    {"id": "web-deploy", "kind": "deployment", "file": "/absolute/private/deployment/state.json"},
+    {"id": "staging-infra", "kind": "infrastructure", "file": "/absolute/private/infrastructure/state.json"},
+    {"id": "production-monitoring", "kind": "operations", "file": "/absolute/private/operations/state.json"}
+  ]
+}
