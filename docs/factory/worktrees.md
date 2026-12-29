@@ -92,3 +92,5 @@ The report is a morning triage feed: feature, provider, tier, approved base, dep
 | W7 | No merge/push, no global backlog changes, no worker launch; no security-boundary overclaim | source inspection and tests |
 
 All integration tests use throwaway local Git repositories and never require account login, network or API fees.
+
+Phase 6 supports explicit kind=asset/provider=chatgpt feature entries. Normal claim/resume and coding plans exclude those tasks; the dedicated asset publisher claims after review of approved bytes. Dependencies and existing Gate/Tier rules still apply. See [assets.md](assets.md).

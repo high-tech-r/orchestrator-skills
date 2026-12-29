@@ -60,6 +60,8 @@ def validate_plan(plan, state):
         raise FactoryError("Invalid launcher task list.")
     for task_id, item in tasks.items():
         task, _ = scheduler.get_task(state, task_id)
+        if task.get("kind", "implementation") != "implementation":
+            raise FactoryError("Asset features must use the dedicated asset publisher, not a coding worker.")
         if not isinstance(item, dict) or set(item) != {"base", "provider", "paths", "gate1_evidence", "instruction", "resume_evidence"}:
             raise FactoryError("Invalid approved task specification.")
         if any(item[key] != task[key] for key in ("base", "provider", "paths", "gate1_evidence")):

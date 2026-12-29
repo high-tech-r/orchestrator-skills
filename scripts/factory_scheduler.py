@@ -59,9 +59,8 @@ def validate_manifest(data: Any) -> dict:
         raise FactoryError("Invalid task count.")
     seen: set[str] = set()
     for task in data["tasks"]:
-        if not isinstance(task, dict) or set(task) != {
-            "id", "base", "tier", "provider", "depends_on", "paths", "resources", "gate1_evidence"
-        }:
+        required = {"id", "base", "tier", "provider", "depends_on", "paths", "resources", "gate1_evidence"}
+        if not isinstance(task, dict) or set(task) not in (required, required | {"kind"}):
             raise FactoryError("Invalid task fields.")
         task_id = wt.feature_id(task["id"])
         if task_id in seen:
@@ -69,8 +68,11 @@ def validate_manifest(data: Any) -> dict:
         wt.commit_id(task["base"])
         if task["tier"] not in ("S", "A", "B", "C", "D"):
             raise FactoryError("Unknown tier.")
-        if task["provider"] not in ("claude", "codex"):
-            raise FactoryError("Unknown provider.")
+        kind = task.get("kind", "implementation")
+        if kind not in ("implementation", "asset"):
+            raise FactoryError("Unknown feature kind.")
+        if task["provider"] not in (("chatgpt",) if kind == "asset" else ("claude", "codex")):
+            raise FactoryError("Unknown provider for feature kind.")
         deps = unique_list(task["depends_on"], wt.feature_id, MAX_TASKS)
         if not set(deps) <= seen:
             raise FactoryError("Dependencies must point to earlier distinct tasks.")
@@ -240,15 +242,18 @@ def report(state: dict, root: Path) -> dict:
         record = state["records"][task["id"]]
         public = {k: v for k, v in record.items() if k != "lease"}
         rows.append({"id": task["id"], "tier": task["tier"], "provider": task["provider"],
-                     "base": task["base"], "depends_on": task["depends_on"],
+                     "base": task["base"], "kind": task.get("kind", "implementation"), "depends_on": task["depends_on"],
                      "worktree": str(wt.worktree_path(root, task["id"])),
                      "readiness": readiness(state, task), **public})
     return {"tasks": rows, "events": state["events"], "max_parallel": state["manifest"]["max_parallel"]}
 
 
-def claim(root: Path, state: dict, task_id: str | None = None) -> dict:
+def claim(root: Path, state: dict, task_id: str | None = None, *, kind: str = "implementation") -> dict:
+    if kind not in ("implementation", "asset"):
+        raise FactoryError("Unknown claim kind.")
     tasks = state["manifest"]["tasks"] if task_id is None else [get_task(state, task_id)[0]]
-    candidates = [task for task in tasks if readiness(state, task) == "ready"]
+    candidates = [task for task in tasks if task.get("kind", "implementation") == kind
+                  and readiness(state, task) == "ready"]
     if not candidates:
         raise FactoryError("No ready task; inspect report for approvals, dependencies or locks.")
     task = candidates[0]
@@ -302,6 +307,8 @@ def block(root: Path, state: dict, task_id: str, lease: str, reason: str) -> Non
 def resume(root: Path, state: dict, task_id: str, evidence: str) -> dict:
     task, record = get_task(state, task_id)
     nonempty(evidence)
+    if task.get("kind", "implementation") != "implementation":
+        raise FactoryError("Asset checkpoints require separate operator reconciliation.")
     if readiness(state, task, resume=True) != "ready":
         raise FactoryError("Task cannot resume; inspect locks and prerequisites.")
     repo = Path(state["repo"])

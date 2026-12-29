@@ -200,6 +200,24 @@ class NightlyTests(unittest.TestCase):
         self.assertNotIn("worker claims tests passed", md)
         self.assertEqual(self.git(self.repo, "rev-parse", "main"), self.base)
 
+    def test_asset_queue_summarized_without_prompt_in_report(self):
+        import factory_assets as assets
+        atask = self.task("F-001", ("art",), provider="chatgpt")
+        atask["kind"] = "asset"
+        self.initialize(atask, self.task("F-002", ("src/b.txt",), deps=("F-001",)))
+        assets.init(self.root, {"assets": [{"id": "A-001", "feature": "F-001", "kind": "image",
+            "target": "art/test.png", "prompt": "private creative instructions",
+            "rights_notes": "original", "references": [], "spec": {"width": 2, "height": 1, "alpha": "required"}}]})
+        assets.request(self.root, "A-001")
+        plan = self.plan()
+        del plan["tasks"]["F-001"]
+        self.arm(plan)
+        r = self.run_tick(outcomes={"F-002": "dependency_pending:F-001"})
+        self.assertEqual(r["asset_report_status"], "available")
+        self.assertEqual(r["asset_requests"][0]["status"], "awaiting_generation")
+        self.assertNotIn("private creative instructions", json.dumps(r))
+        self.assertIn("素材の進捗", nightly.markdown(r))
+
     def test_lock_excludes_interactive_runner(self):
         self.initialize(self.task("F-001"))
         self.arm()

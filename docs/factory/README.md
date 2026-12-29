@@ -1,4 +1,4 @@
-# Software Factory — Phases 1–5 (experimental, opt-in)
+# Software Factory — Phases 1–6 (experimental, opt-in)
 
 Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. Phase 2 adds real feature worktree provisioning, a durable dependency/approval coordinator and a mechanical PCM WAV validation gate. Phase 3 adds a bounded, opt-in CLI worker supervisor for trusted, separately isolated execution; real provider write access has not yet been validated. No production deployment.
 
@@ -75,7 +75,7 @@ Phase 5 adds a bounded, operator-armed nightly scheduler, duplicate protection, 
 
 ## Multimedia assets
 
-Image generation remains subscription-only with unverified non-interactive access. Audio generation is now in scope: original BGM, sound effects, ambience, narration and stereo. A PCM WAV quality checker is implemented; generation/return of files through a local non-interactive Sound adapter remains unverified and deferred. See [audio pipeline and checks](audio.md). Neither adapter falls back to a paid API.
+Phase 6 implements a private subscription asset request/ingest/review/publish queue for images, original BGM, sound effects, ambience and synthetic narration. Static PNG and existing PCM WAV mechanical checks are separate from visual/listening review. Explicit asset features wait until approved files are submitted, and independent code tasks continue. See [asset pipeline](assets.md) and [audio checks](audio.md). Actual generation/download remains operator-mediated; unverified headless paths and paid API fallback are disabled.
 
 ## Quality gates and acceptance
 
@@ -85,7 +85,7 @@ Image generation remains subscription-only with unverified non-interactive acces
 | R2 | Invalid or failed results never become success | schema/timeout/CLI failure tests |
 | R3 | Independent review continues if checkpoint/dependency is blocked | test_factory_queue: checkpoint/failure tests |
 | R4 | Manifest is bounded, validated before execution and snapshot content pinned | manifest/hash/time budget tests |
-| R5 | Image, audio and implementation actions unavailable until verified | queue deferral tests |
+| R5 | Review queue defers generation and implementation; dedicated adapters remain opt-in | queue deferral tests |
 | R6 | No changes to existing hooks, gates, or default pipeline | separate opt-in files and README link |
 
 Design check: schema and adapter agree; no new dependencies; no existing authority is overridden. Integration status: unit tests passed; live CLI failed in development environment; user WSL2 acceptance still pending. Gate 3 remains optional/advisory. For the next phase, test a real snapshot on WSL2, verify built-in image and sound output through subscription-authenticated Codex without paid fallback, and validate the bounded worker launcher in a separately isolated operator-managed environment before enabling unattended writes. 

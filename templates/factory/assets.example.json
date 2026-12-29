@@ -1,0 +1,20 @@
+{
+  "assets": [
+    {
+      "id": "A-001", "feature": "F-201", "kind": "image",
+      "target": "assets/new/illustration.png",
+      "prompt": "Original cheerful game illustration; isolated subject on transparent background.",
+      "rights_notes": "Original asset; verify project visual consistency and rights.",
+      "references": [],
+      "spec": {"width": 512, "height": 512, "alpha": "required"}
+    },
+    {
+      "id": "A-002", "feature": "F-201", "kind": "sfx",
+      "target": "assets/new/collect.wav",
+      "prompt": "Original short, gentle game collection sound; no existing hook or melody.",
+      "rights_notes": "Original sound; verify listening quality and rights.",
+      "references": [],
+      "spec": {"seconds_min": 0.2, "seconds_max": 2.0, "channels": 2, "sample_rate": 48000, "min_rms_dbfs": -50, "max_peak_dbfs": -1}
+    }
+  ]
+}

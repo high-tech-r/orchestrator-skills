@@ -15,3 +15,5 @@ description: Prepare and review original BGM, sound effects, ambience and narrat
 2026-12-29時点の公式情報では有料ChatGPTのWeb/desktopでサウンド生成（インストゥルメンタル、SE、環境音、合成音声、高音質ステレオ）が提供される。API提供なし。WSL2のCodex CLI非対話からのSound呼び出しと音ファイル返却は未検証のため、キューの audio_generation は保留する。音声生成に成功していない場合は成功と報告しない。
 
 参照: [公式Help](https://help.openai.com/ja-jp/articles/20001764-generating-sound-in-chatgpt-and-codex)、[音素材仕様](../../../docs/factory/audio.md)
+
+Phase 6では [素材キュー](../../../docs/factory/assets.md) を用い、ChatGPT web/desktopでのSound生成・実ファイルの受け渡し、PCM WAVチェック、試聴承認、ハッシュ検証、機能別コミットまでを記録する。生成は手動連携、非対話CLIは未検証。

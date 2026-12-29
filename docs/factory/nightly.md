@@ -153,3 +153,5 @@ The development environment has no Docker daemon or user WSL session; live
 nightly execution, real user-systemd timer activation, sleep/wake behavior,
 provider subscription login and actual tests inside containers remain
 unverified. Verify each before enabling unattended operation.
+
+Phase 6 adds private asset status summaries to morning receipts when an asset store exists. Asset generation is not launched by the nightly timer. Do not include asset features in a coding plan; dependent code tasks wait for accepted and repinned asset checkpoints. See [assets.md](assets.md).

@@ -286,7 +286,7 @@ def tick(root, now=None, backend_factory=docker.DockerBackend, supervisor=launch
                   "window_end": window.end.isoformat(), "started_at": now().isoformat(), "finished_at": None,
                   "status": "starting", "detail": "Launch intent recorded; check receipts if interrupted.",
                   "provider_holds": [], "outcomes": {}, "tasks": [], "worker_starts": None,
-                  "failure_stage": None}
+                  "failure_stage": None, "asset_requests": [], "asset_report_status": "not_initialized"}
         launcher.atomic_json(target, report)
         selected = approval["plan"]["tasks"]
         def halted():
@@ -370,6 +370,13 @@ def tick(root, now=None, backend_factory=docker.DockerBackend, supervisor=launch
             except (FactoryError, OSError, ValueError):
                 report["detail"] += " Scheduler snapshot unavailable."
         finally:
+            if (root / "assets").exists():
+                try:
+                    import factory_assets
+                    report["asset_requests"] = factory_assets.report(root)["assets"]
+                    report["asset_report_status"] = "available"
+                except (FactoryError, OSError, ValueError, KeyError, TypeError):
+                    report["asset_report_status"] = "unavailable"
             report["finished_at"] = now().isoformat()
             launcher.atomic_json(target, report)
             write_morning(folder, report)
@@ -401,6 +408,12 @@ def markdown(report):
     for row in rows:
         text += [f"- {row['id']}: SHA {row['head'] or 'なし'} / 変更 {len(row['changes'])} ファイル / Gate 2証跡{'記録あり' if row['gate2_recorded'] else '未確認'}"]
         text += ["  - " + cell(path) for path in row["changes"]]
+    if report.get("asset_report_status") == "unavailable":
+        text += ["", "## 素材", "- 素材キューの確認に失敗しました。個別に確認してください。"]
+    elif report.get("asset_requests"):
+        text += ["", "## 素材の進捗", "| 素材 | 機能 | 種別 | 状態 |", "|---|---|---|---|"]
+        for item in report["asset_requests"]:
+            text.append("| " + " | ".join(cell(item[k]) for k in ("id", "feature", "kind", "status")) + " |")
     text += ["", "実行ログが存在する場合は private runs/" + report["run_id"] + " を確認してください。生ログ・秘密情報はこのレポートに転載しません。", ""]
     return "\n".join(text)
 
