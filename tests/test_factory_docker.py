@@ -204,6 +204,23 @@ class DockerTests(unittest.TestCase):
             w.terminate()
         self.assertFalse(w.removed)
 
+    def test_cancel_after_create_removes_known_unstarted_container(self):
+        self.initialize(self.task("F-001"))
+        claim = self.claim()
+        with scheduler.locked(self.root) as state:
+            task, _ = scheduler.get_task(state, "F-001")
+        backend = self.backend()
+        folder = self.home / "run"
+        folder.mkdir()
+        with patch.object(backend, "inspect_owned", return_value={"State": {"Running": False, "Status": "created"}}):
+            result = backend.start(claim, task, {"instruction": "test", "resume_evidence": None},
+                backend.adapter("codex"), folder, time.monotonic() + 10,
+                should_stop=Mock(side_effect=[False, True]))
+        self.assertIsNone(result)
+        self.assertEqual([c[0] for c in backend.cli.calls], ["create", "rm"])
+        self.assertEqual(json.loads((folder / "F-001/container.json").read_text())["status"],
+                         "cancelled_before_start")
+
     def test_backend_collect_real_feature_checkpoint(self):
         self.initialize(self.task("F-001"))
         claim = self.claim()

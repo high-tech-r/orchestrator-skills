@@ -192,6 +192,19 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(r["tasks"]["F-001"], "stopped")
         self.assertEqual(r["tasks"]["F-002"], "submitted")
 
+    def test_external_cutoff_stops_worker_and_prevents_next_claim(self):
+        self.initialize(self.task("F-001"), self.task("F-002", ("src/b.txt",)), parallel=1)
+        FakeAdapter.behaviors = {"F-001": "timeout"}
+        FakeAdapter.unavailable = set()
+        folder = self.root / "cutoff"
+        folder.mkdir(mode=0o700)
+        # Marker exists only after the actual fake worker was started.
+        with patch.object(launcher, "Adapter", FakeAdapter):
+            r = launcher.supervise(self.root, self.plan(), folder,
+                stop_requested=lambda: (folder / "F-001/stdout.log").exists())
+        self.assertEqual(r["tasks"]["F-001"], "stopped")
+        self.assertEqual(self.report()["F-002"]["status"], "pending")
+
     def test_adapter_auth_and_flags(self):
         with patch.object(launcher.shutil, "which", return_value="/trusted/claude"), patch.object(
                 launcher.bridge, "run_process", return_value=(0, b'{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max"}', b"")):

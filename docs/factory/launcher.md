@@ -173,3 +173,5 @@ remain follow-up work. Unity/Godot/Blender and other adapters are not added.
 References: [Claude CLI](https://code.claude.com/docs/en/cli-reference),
 [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode),
 [Codex configuration](https://learn.chatgpt.com/docs/config-file/config-reference).
+
+For time-bounded unattended operation use [nightly.md](nightly.md) with Docker live acceptance. The nightly scheduler shares the launcher lock, checks absolute window cutoff, and supplies morning receipts. Timer templates are not automatically installed.

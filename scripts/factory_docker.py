@@ -348,7 +348,7 @@ class DockerBackend:
             raise FactoryError("Container ownership mismatch.")
         return info
 
-    def start(self, claim, task, item, adapter, folder, deadline):
+    def start(self, claim, task, item, adapter, folder, deadline, should_stop=None):
         directory = folder / claim["id"]
         directory.mkdir(mode=0o700)
         baseline = export_snapshot(Path(claim["worktree"]), directory / "workspace")
@@ -357,6 +357,8 @@ class DockerBackend:
         (exchange / "schema.json").write_text(json.dumps(launcher.SCHEMA), encoding="utf-8")
         name = "factory-" + self.settings["namespace"][:20] + "-" + folder.name[:12] + "-" + claim["id"].lower()
         args = self.create_args(directory, adapter.provider, name)
+        if should_stop is not None and should_stop():
+            raise FactoryError("Worker start cancelled before container creation.")
         launcher.atomic_json(directory / "container.json", {"name": name, "id": None, "status": "creating"})
         # From create intent onward uncertainty retains lease; never assume a
         # Docker command timeout implies the daemon did not create a container.
@@ -365,7 +367,16 @@ class DockerBackend:
             if not CONTAINER_ID.fullmatch(cid):
                 raise FactoryError("Unexpected Docker create receipt.")
             launcher.atomic_json(directory / "container.json", {"name": name, "id": cid, "status": "created"})
-            self.inspect_owned(cid, directory)
+            info = self.inspect_owned(cid, directory)
+            if should_stop is not None and should_stop():
+                # Container exists but has never started. Verify ownership and
+                # remove exact ID before telling scheduler the launch was cancelled.
+                if info["State"]["Running"] or info["State"]["Status"] != "created":
+                    raise FactoryError("Container unexpectedly active before start.")
+                self.cli.call("rm", cid)
+                launcher.atomic_json(directory / "container.json",
+                                     {"name": name, "id": cid, "status": "cancelled_before_start"})
+                return None
             with tempfile.TemporaryFile() as inp, (directory / "stdout.log").open("xb") as out, (directory / "stderr.log").open("xb") as err:
                 inp.write(launcher.prompt(claim, task, item).encode("utf-8"))
                 inp.seek(0)

@@ -1,4 +1,4 @@
-# Software Factory — Phases 1–4 (experimental, opt-in)
+# Software Factory — Phases 1–5 (experimental, opt-in)
 
 Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. Phase 2 adds real feature worktree provisioning, a durable dependency/approval coordinator and a mechanical PCM WAV validation gate. Phase 3 adds a bounded, opt-in CLI worker supervisor for trusted, separately isolated execution; real provider write access has not yet been validated. No production deployment.
 
@@ -38,7 +38,7 @@ Avoid per-tool blanket approval and "allow all". Agree once per work batch on **
 | New secret access, outbound data beyond scope, dependency changes outside approved scope, paid usage, push/merge/deploy | Human checkpoint; no unattended approval |
 | Force push, self-granted permissions, forbidden operations | Keep current deny floor; never auto-approve |
 
-Review all pending approval items together in the morning: task, risk, exact change, reason, evidence, dependency, next action. Display failures, not just successes. For nightly operation the runner is launched locally after the batch is agreed. No scheduling service is installed by this POC.
+Review all pending approval items together in the morning: task, risk, exact change, reason, evidence, dependency, next action. Display failures, not just successes. Nightly operation is opt-in after a time-limited approval and Docker acceptance. No scheduling service is installed by this POC.
 
 Example manifest (real absolute path and SHA-256 required; get hash with `sha256sum /absolute/review.txt`):
 
@@ -68,6 +68,10 @@ Phase 3 starts/monitors/stops native Claude Code and Codex CLI processes, preser
 ## Docker execution backend
 
 Phase 4 adds an optional Docker backend for WSL2: isolated tracked-file snapshots, dedicated provider account volumes, fixed container limits, actual container stop, and scoped import after confirmed exit. See [Docker setup and smoke test](docker.md). Native worker and Docker runtime acceptance are still unverified.
+
+## Nightly operation and morning reports
+
+Phase 5 adds a bounded, operator-armed nightly scheduler, duplicate protection, pause, provider holds across approved nights, private morning Markdown/JSON reports and optional WSL2 user-systemd timer templates. See [nightly operation](nightly.md). Actual Docker and timer acceptance remain required.
 
 ## Multimedia assets
 

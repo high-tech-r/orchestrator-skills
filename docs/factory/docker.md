@@ -155,3 +155,5 @@ References: [Docker run flags](https://docs.docker.com/reference/cli/docker/cont
 [bind mounts](https://docs.docker.com/engine/storage/bind-mounts/),
 [Claude CLI setup](https://code.claude.com/docs/en/setup),
 [Codex auth](https://learn.chatgpt.com/docs/auth).
+
+After actual live acceptance, use the opt-in [nightly scheduler](nightly.md). No timer has been installed or enabled.

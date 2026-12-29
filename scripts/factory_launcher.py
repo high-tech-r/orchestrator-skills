@@ -80,6 +80,11 @@ def atomic_json(path, value):
             f.flush()
             os.fsync(f.fileno())
             os.replace(tmp, path)
+            fd = os.open(path.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
         finally:
             tmp.unlink(missing_ok=True)
 
@@ -310,13 +315,19 @@ def block(root, claim, reason):
         scheduler.block(root, state, claim["id"], claim["lease"], reason)
 
 
-def supervise(root, plan, folder, backend=None):
+def supervise(root, plan, folder, backend=None, stop_requested=None):
     deadline = time.monotonic() + plan["batch_seconds"]
     report = {"run_id": folder.name, "status": "running", "tasks": {k: "pending" for k in plan["tasks"]},
               "provider_holds": [], "started": 0}
     active = {}
     held = set()
     attempted = set()
+
+    def halt(task_id=None):
+        if stop_requested is not None and stop_requested():
+            fd = os.open(folder / "stop", os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            os.close(fd)
+        return stopped(folder, task_id)
 
     def save():
         report["provider_holds"] = sorted(held)
@@ -328,6 +339,7 @@ def supervise(root, plan, folder, backend=None):
     uncertain = False
     try:
         while True:
+            halt()
             for task_id, worker in list(active.items()):
                 outcome = worker.poll(folder, deadline)
                 if outcome is None:
@@ -356,7 +368,7 @@ def supervise(root, plan, folder, backend=None):
                 block(root, worker.claim, "Launcher: " + outcome + "; inspect private run " + folder.name + "/" + task_id)
                 report["tasks"][task_id] = outcome
             save()
-            if stopped(folder) or time.monotonic() >= deadline:
+            if halt() or time.monotonic() >= deadline:
                 if not active:
                     break
                 time.sleep(POLL)
@@ -373,7 +385,7 @@ def supervise(root, plan, folder, backend=None):
                     if reservations < plan["max_pending_reviews"]:
                         for task in state["manifest"]["tasks"]:
                             task_id = task["id"]
-                            if task_id not in plan["tasks"] or task_id in attempted or stopped(folder, task_id):
+                            if task_id not in plan["tasks"] or task_id in attempted or halt(task_id):
                                 continue
                             if backend is not None and not backend.available(task["provider"], active):
                                 report["tasks"][task_id] = "provider_busy"
@@ -400,32 +412,43 @@ def supervise(root, plan, folder, backend=None):
                         held.add(task["provider"])
                         report["tasks"][task_id] = "subscription_auth_unconfirmed"
                         launched = True
-                    elif not stopped(folder, task_id) and time.monotonic() < deadline:
+                    elif not halt(task_id) and time.monotonic() < deadline:
                         item = plan["tasks"][task_id]
                         claim = None
                         try:
                             with scheduler.locked(root) as state:
                                 validate_plan(plan, state)
+                                if halt(task_id) or time.monotonic() >= deadline:
+                                    raise FactoryError("Launch window closed before claim.")
                                 if sum(r["status"] in ("submitted", "running", "provisioning") for r in state["records"].values()) >= plan["max_pending_reviews"]:
                                     raise FactoryError("Review capacity exhausted.")
                                 claim = (scheduler.claim(root, state, task_id) if item["resume_evidence"] is None
                                          else scheduler.resume(root, state, task_id, item["resume_evidence"]))
                             report["started"] += 1
-                            if stopped(folder, task_id) or time.monotonic() >= deadline:
+                            if halt(task_id) or time.monotonic() >= deadline:
                                 block(root, claim, "Launcher stopped before worker start.")
                                 report["tasks"][task_id] = "stopped"
                             elif not adapter.authenticate(Path(claim["worktree"]), min(15, max(0.1, deadline - time.monotonic()))):
                                 held.add(task["provider"])
                                 block(root, claim, "Subscription authentication not confirmed in worker checkout.")
                                 report["tasks"][task_id] = "subscription_auth_unconfirmed"
-                            elif stopped(folder, task_id) or time.monotonic() >= deadline:
+                            elif halt(task_id) or time.monotonic() >= deadline:
                                 block(root, claim, "Launcher stopped before worker start.")
                                 report["tasks"][task_id] = "stopped"
                             else:
-                                starter = start_worker if backend is None else backend.start
-                                active[task_id] = starter(claim, task, item, adapter, folder,
-                                                          min(deadline, time.monotonic() + plan["worker_seconds"]))
-                                report["tasks"][task_id] = "running"
+                                worker_deadline = min(deadline, time.monotonic() + plan["worker_seconds"])
+                                if backend is None:
+                                    active[task_id] = start_worker(claim, task, item, adapter, folder, worker_deadline)
+                                else:
+                                    worker = backend.start(claim, task, item, adapter, folder, worker_deadline,
+                                        should_stop=lambda: halt(task_id) or time.monotonic() >= worker_deadline)
+                                    if worker is None:
+                                        block(root, claim, "Container start cancelled; no worker started.")
+                                        report["tasks"][task_id] = "stopped"
+                                    else:
+                                        active[task_id] = worker
+                                if task_id in active:
+                                    report["tasks"][task_id] = "running"
                         except (FactoryError, OSError):
                             if claim is not None:
                                 block(root, claim, "Launcher could not start worker; inspect checkpoint.")

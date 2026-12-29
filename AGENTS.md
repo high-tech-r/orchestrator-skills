@@ -10,3 +10,5 @@
 - Worker Launcher: read `docs/factory/launcher.md`. Require operator-approved task plan, separately isolated trusted execution and disabled paid usage. Never auto-approve or retry, override a stricter posture, or treat CLI success as Gate 2. No real WSL integration is claimed without acceptance testing.
 
 - For WSL2 prefer the opt-in Docker backend described in docs/factory/docker.md. Never expose the host checkout, Docker socket or host auth to workers. Verify actual Docker smoke and per-provider live acceptance before nightly scheduling; Docker alone is not an egress firewall.
+
+- Nightly operation: read docs/factory/nightly.md. Only human/operator arming after real Docker acceptance is allowed. Do not install/enable timers, invent receipts, automatically resume failed jobs or treat report/submission as Gate 2.
