@@ -1,0 +1,7 @@
+# Repository guidance for Codex
+
+- Read `CLAUDE.md` for the shared lifecycle, honesty principle, quality gates and working agreement. Existing project rules and user-approved authority remain authoritative.
+- Preserve Claude Code's existing permission posture and deny floor. Do not modify security settings to make delegation easier.
+- Factory integration is opt-in. See `docs/factory/README.md`; use explicitly approved snapshots only. A review result is not a gate approval.
+- Do not use API credentials, paid overage, alternative providers, automatic merging, or production deployment for the Factory POC.
+- For the Python POC run `python3 -m unittest discover -s tests -v` (stdlib only). Do not claim live WSL/Claude/image generation validation on the basis of test doubles.
