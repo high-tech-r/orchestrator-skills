@@ -1,4 +1,4 @@
-# Software Factory — Phases 1–3 (experimental, opt-in)
+# Software Factory — Phases 1–4 (experimental, opt-in)
 
 Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. Phase 2 adds real feature worktree provisioning, a durable dependency/approval coordinator and a mechanical PCM WAV validation gate. Phase 3 adds a bounded, opt-in CLI worker supervisor for trusted, separately isolated execution; real provider write access has not yet been validated. No production deployment.
 
@@ -64,6 +64,10 @@ The Phase 2 coordinator implements feature branch allocation, private durable st
 ## Worker Launcher
 
 Phase 3 starts/monitors/stops native Claude Code and Codex CLI processes, preserves workspace edits and submits scoped local checkpoints for review. Provider failures hold further starts for that provider; independent tasks continue. See [launcher setup, stop/resume and limitations](launcher.md). No automatic approval or provider fallback.
+
+## Docker execution backend
+
+Phase 4 adds an optional Docker backend for WSL2: isolated tracked-file snapshots, dedicated provider account volumes, fixed container limits, actual container stop, and scoped import after confirmed exit. See [Docker setup and smoke test](docker.md). Native worker and Docker runtime acceptance are still unverified.
 
 ## Multimedia assets
 

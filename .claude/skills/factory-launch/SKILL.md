@@ -12,3 +12,5 @@ Read [launcher.md](../../../docs/factory/launcher.md) and the existing working a
 - Invoke factory_launcher.py run/status/stop from the trusted coordinator. Do not bypass hooks, broaden permissions, approve gates, use paid API, or substitute providers.
 - Inspect private run receipts and scheduler report. Blocked/failed/timeout tasks preserve edits; resume only with explicit evidence of process termination and a clean approved checkpoint.
 - Submitted is review pending. Independently verify actual tests and Gate 2, follow Tier rules and optional Gate 3. No automatic merge/push/deploy. No asset or 3D adapter added.
+
+For WSL2 prefer --docker-config with an operator-approved immutable image, restricted network and dedicated provider volumes. Read [docker.md](../../../docs/factory/docker.md); run the account-free smoke test before any real worker. No Docker socket/host home/Git metadata mounts.

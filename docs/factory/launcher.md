@@ -8,6 +8,8 @@ pushing, deployment, paid fallback, provider substitution or asset generation.
 
 ## Before enabling real unattended writes
 
+For WSL2, prefer the optional [Docker backend](docker.md). It keeps host Git/state outside the worker and uses a disposable tracked-file snapshot. Actual Docker runtime acceptance is separately required. The instructions below describe the native backend unless Docker configuration is passed.
+
 1. Use a **disposable, dedicated Linux/WSL2 execution environment** (prefer a
    separate VM with no sensitive host mounts, SSH agents, production access or
    customer data). Worktrees and Unix mode 0700 are not isolation from agents

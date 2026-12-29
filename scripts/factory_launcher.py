@@ -31,6 +31,11 @@ MAX_LOG = 4 * 1024 * 1024
 MAX_RESULT = 64 * 1024
 MAX_PENDING_REVIEWS = 3
 POLL = 0.2
+
+
+class RecoveryRequired(RuntimeError):
+    """Container/process state uncertain: retain scheduler lease."""
+
 SCHEMA = {"type": "object", "properties": {
     "status": {"type": "string", "enum": ["ready", "blocked", "provider_unavailable"]},
     "detail": {"type": "string"}},
@@ -305,7 +310,7 @@ def block(root, claim, reason):
         scheduler.block(root, state, claim["id"], claim["lease"], reason)
 
 
-def supervise(root, plan, folder):
+def supervise(root, plan, folder, backend=None):
     deadline = time.monotonic() + plan["batch_seconds"]
     report = {"run_id": folder.name, "status": "running", "tasks": {k: "pending" for k in plan["tasks"]},
               "provider_holds": [], "started": 0}
@@ -320,6 +325,7 @@ def supervise(root, plan, folder):
     save()
     print(json.dumps({"run_id": folder.name, "report": str(folder / "report.json")}), flush=True)
     normal = False
+    uncertain = False
     try:
         while True:
             for task_id, worker in list(active.items()):
@@ -334,6 +340,8 @@ def supervise(root, plan, folder):
                         value = worker.adapter.result(worker.directory)
                         if value["status"] == "ready":
                             with scheduler.locked(root) as state:
+                                if backend is not None:
+                                    backend.collect(worker, root, state)
                                 checkpoint(root, state, worker.claim, "Worker reported ready; private run " + folder.name
                                            + "/" + task_id + "; independently verify tests and Gate 2.")
                             report["tasks"][task_id] = "submitted"
@@ -367,6 +375,9 @@ def supervise(root, plan, folder):
                             task_id = task["id"]
                             if task_id not in plan["tasks"] or task_id in attempted or stopped(folder, task_id):
                                 continue
+                            if backend is not None and not backend.available(task["provider"], active):
+                                report["tasks"][task_id] = "provider_busy"
+                                continue
                             if task["provider"] in held:
                                 report["tasks"][task_id] = "provider_held"
                                 continue
@@ -383,7 +394,7 @@ def supervise(root, plan, folder):
                     task = candidates[0]
                     task_id = task["id"]
                     attempted.add(task_id)
-                    adapter = Adapter(task["provider"])
+                    adapter = Adapter(task["provider"]) if backend is None else backend.adapter(task["provider"])
                     remaining = deadline - time.monotonic()
                     if remaining <= 0 or not adapter.authenticate(folder, min(15, remaining)):
                         held.add(task["provider"])
@@ -411,8 +422,9 @@ def supervise(root, plan, folder):
                                 block(root, claim, "Launcher stopped before worker start.")
                                 report["tasks"][task_id] = "stopped"
                             else:
-                                active[task_id] = start_worker(claim, task, item, adapter, folder,
-                                                               min(deadline, time.monotonic() + plan["worker_seconds"]))
+                                starter = start_worker if backend is None else backend.start
+                                active[task_id] = starter(claim, task, item, adapter, folder,
+                                                          min(deadline, time.monotonic() + plan["worker_seconds"]))
                                 report["tasks"][task_id] = "running"
                         except (FactoryError, OSError):
                             if claim is not None:
@@ -425,15 +437,18 @@ def supervise(root, plan, folder):
             if not launched:
                 time.sleep(POLL)
         normal = True
+    except RecoveryRequired:
+        uncertain = True
+        raise
     finally:
         # Attempt cleanup for every child, even when one termination fails.
-        recovery = False
+        recovery = uncertain
         for task_id, worker in active.items():
             try:
                 worker.terminate()
                 block(root, worker.claim, "Launcher interrupted; stopped process group; inspect checkpoint.")
                 report["tasks"][task_id] = "interrupted"
-            except (FactoryError, OSError, subprocess.TimeoutExpired):
+            except (FactoryError, RecoveryRequired, OSError, subprocess.TimeoutExpired):
                 recovery = True
                 report["tasks"][task_id] = "recovery_required"
         report["status"] = "recovery_required" if recovery else ("finished" if normal else "interrupted")
@@ -449,6 +464,7 @@ def main():
     p.add_argument("--plan", required=True, type=Path)
     p.add_argument("--isolated-environment-confirmed", action="store_true")
     p.add_argument("--subscription-only-confirmed", action="store_true")
+    p.add_argument("--docker-config", type=Path, help="Operator-approved Docker execution configuration.")
     p = commands.add_parser("status")
     p.add_argument("--run-id", required=True)
     p = commands.add_parser("stop")
@@ -477,10 +493,14 @@ def main():
             scheduler.private_root(runs)
             folder = runs / secrets.token_hex(16)
             folder.mkdir(mode=0o700)
-            report = supervise(root, plan, folder)
+            backend = None
+            if args.docker_config is not None:
+                from factory_docker import DockerBackend
+                backend = DockerBackend(scheduler.read_json(args.docker_config, 16384))
+            report = supervise(root, plan, folder, backend=backend)
         print(json.dumps(report, ensure_ascii=False))
         return 0 if all(v == "submitted" for v in report["tasks"].values()) else 2
-    except (FactoryError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+    except (FactoryError, RecoveryRequired, OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(json.dumps({"status": "failed", "detail": str(exc)}, ensure_ascii=False))
         return 1
     except KeyboardInterrupt:
@@ -488,4 +508,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("factory_launcher", sys.modules[__name__])
     sys.exit(main())
