@@ -77,6 +77,10 @@ Phase 5 adds a bounded, operator-armed nightly scheduler, duplicate protection, 
 
 Phase 6 implements a private subscription asset request/ingest/review/publish queue for images, original BGM, sound effects, ambience and synthetic narration. Static PNG and existing PCM WAV mechanical checks are separate from visual/listening review. Explicit asset features wait until approved files are submitted, and independent code tasks continue. See [asset pipeline](assets.md) and [audio checks](audio.md). Actual generation/download remains operator-mediated; unverified headless paths and paid API fallback are disabled.
 
+## Release Manager
+
+Phase 7 adds an opt-in private, operator-approved release ledger and Codemagic v3 adapter for TestFlight / Google Play internal builds. Exact tag, workflow digest, version reservation, durable dispatch, status/cancel, separate real device QA and human production promotion handoff. No worker release credentials, automatic deployment, new store API or scheduled execution. See [release setup and acceptance](release.md). Live provider/store acceptance remains pending.
+
 ## Quality gates and acceptance
 
 | ID | Requirement | Test evidence |
