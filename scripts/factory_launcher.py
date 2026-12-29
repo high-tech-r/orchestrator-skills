@@ -6,17 +6,15 @@ never approve design/Gate 2, merge, push, or fall back to another provider.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 from dataclasses import dataclass
-import fcntl
 import json
+import importlib.util
 import os
 from pathlib import Path
 import re
 import secrets
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -26,6 +24,8 @@ import agent_bridge as bridge
 import factory_scheduler as scheduler
 import factory_worktree as wt
 from factory_worktree import FactoryError
+# Compatibility exports for existing consumers.
+from factory_common import atomic_json, launcher_lock, scoped_dirty
 
 MAX_LOG = 4 * 1024 * 1024
 MAX_RESULT = 64 * 1024
@@ -72,35 +72,6 @@ def validate_plan(plan, state):
         if item["resume_evidence"] is not None:
             scheduler.nonempty(item["resume_evidence"])
     return plan
-
-
-def atomic_json(path, value):
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".receipt-", delete=False) as f:
-        tmp = Path(f.name)
-        try:
-            f.write(json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8") + b"\n")
-            f.flush()
-            os.fsync(f.fileno())
-            os.replace(tmp, path)
-            fd = os.open(path.parent, os.O_DIRECTORY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        finally:
-            tmp.unlink(missing_ok=True)
-
-
-@contextmanager
-def launcher_lock(root):
-    scheduler.private_root(root)
-    fd = os.open(root / "launcher.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "rb+") as f:
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise FactoryError("Another launcher owns this factory.") from exc
-        yield
 
 
 def run_dir(root, run_id):
@@ -211,38 +182,6 @@ def prompt(claim, task, item):
                       "instruction": item["instruction"], "resume_evidence": item["resume_evidence"]},
                      ensure_ascii=False)
     )
-
-
-def scoped_dirty(path, scopes):
-    # No staging by agents. Detect tracked modifications/deletions and untracked
-    # regular files. Never follow a symlink or stage an ignored file.
-    if wt.git(path, "diff", "--cached", "--name-only", "-z") != b"":
-        raise FactoryError("Worker changed Git index; manual inspection required.")
-    raw = wt.git(path, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
-    names = []
-    for entry in raw.split(b"\0"):
-        if not entry:
-            continue
-        if entry[:3] not in (b" M ", b" D ", b"?? "):
-            raise FactoryError("Unsupported worktree change; inspect manually.")
-        try:
-            name = wt.path_scope(entry[3:].decode("utf-8"))
-        except UnicodeError as exc:
-            raise FactoryError("Invalid changed filename.") from exc
-        if wt.protected(name) or not any(wt.within(name, scope) for scope in scopes):
-            raise FactoryError("Worker changed a path outside the approved scope.")
-        target = path / name
-        if target.resolve() != target:
-            raise FactoryError("Symlink in changed path.")
-        if target.exists() and not stat.S_ISREG(target.lstat().st_mode):
-            raise FactoryError("Only regular file changes may be checkpointed.")
-        # Existing tracked symlinks/submodules must not be deleted/modified either.
-        if entry[:3] != b"?? ":
-            mode = wt.git(path, "ls-files", "--stage", "--", name).split(b" ", 1)[0]
-            if mode not in (b"100644", b"100755"):
-                raise FactoryError("Unsupported tracked file mode.")
-        names.append(name)
-    return names
 
 
 def checkpoint(root, state, claim, detail):
@@ -508,6 +447,8 @@ def main():
             return 0
         if not args.isolated_environment_confirmed or not args.subscription_only_confirmed:
             raise FactoryError("Operator must confirm isolated trusted execution and disabled paid usage.")
+        if args.docker_config is not None and importlib.util.find_spec("factory_docker") is None:
+            raise FactoryError("Docker backend module is not installed.")
         with launcher_lock(root):
             with scheduler.locked(root) as state:
                 plan = validate_plan(scheduler.read_json(args.plan, 1024 * 1024), state)

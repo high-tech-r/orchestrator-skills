@@ -16,9 +16,9 @@ import sys
 import urllib.error
 import urllib.request
 
-import factory_scheduler as scheduler
+import factory_common as common
 import factory_worktree as wt
-from factory_launcher import launcher_lock
+from factory_common import launcher_lock
 from factory_worktree import FactoryError
 
 ACTIVE = {"initializing", "queued", "waiting", "preparing", "fetching", "testing", "building", "publishing", "finishing"}
@@ -93,13 +93,13 @@ def initialize(root, value):
     state = {"version": 1, "identity": key(plan(value)), "releases": {}}
     add(state, value)
     root.mkdir(mode=0o700)  # never overwrite
-    scheduler.write_state(root, state)
+    common.write_state(root, state)
 
 
 @contextmanager
 def ledger(root):
     with launcher_lock(root):
-        state = scheduler.read_json(root / "state.json")
+        state = common.read_json(root / "state.json")
         if not isinstance(state, dict) or set(state) != {"version", "identity", "releases"} or state["version"] != 1 or not isinstance(state["releases"], dict):
             raise FactoryError("Invalid release ledger.")
         for rid, record in state["releases"].items():
@@ -116,7 +116,7 @@ def require(record, *allowed):
 
 def event(record, action, evidence=None):
     if evidence is not None:
-        scheduler.nonempty(evidence)
+        common.nonempty(evidence)
     record["events"].append({"at": now().isoformat(), "action": action, "evidence": evidence})
 
 
@@ -213,17 +213,17 @@ def start(root, state, record, repo, api):
     verify_source(repo, root, record["plan"])
     record["state"] = "starting"
     event(record, "dispatch_intent")
-    scheduler.write_state(root, state)  # durable BEFORE network side effect
+    common.write_state(root, state)  # durable BEFORE network side effect
     try:
         record["build_id"] = ident(api.start(record["plan"]))
     except Exception:
         record["state"] = "start_uncertain"
         event(record, "dispatch_uncertain")
-        scheduler.write_state(root, state)
+        common.write_state(root, state)
         raise
     record["state"] = "running"
     event(record, "build_id_received")
-    scheduler.write_state(root, state)
+    common.write_state(root, state)
 
 
 def poll(record, api):
@@ -244,7 +244,7 @@ def cancel(root, state, record, api):
     require(record, "running")
     record["state"] = "cancel_requested"
     event(record, "cancel_intent")
-    scheduler.write_state(root, state)
+    common.write_state(root, state)
     api.cancel(record["build_id"])
     event(record, "cancel_request_acknowledged")  # still requires polling
 
@@ -311,14 +311,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
-            initialize(args.root, scheduler.read_json(args.plan))
+            initialize(args.root, common.read_json(args.plan))
             return 0
         with ledger(args.root) as state:
             if args.command == "report":
                 print(json.dumps(state, ensure_ascii=False, indent=2))
                 return 0
             if args.command == "prepare":
-                add(state, scheduler.read_json(args.plan))
+                add(state, common.read_json(args.plan))
             else:
                 record = state["releases"].get(ident(args.id))
                 if record is None:
@@ -337,7 +337,7 @@ def main(argv=None):
                     reconcile(record, args.build_id, args.evidence)
                 elif c == "reconcile-no-build": reconcile_no_build(record, args.evidence)
                 elif c == "withdraw": withdraw(record, args.evidence)
-            scheduler.write_state(args.root, state)
+            common.write_state(args.root, state)
         return 0
     except (FactoryError, OSError, ValueError, KeyError, TypeError) as exc:
         print(f"Release refused: {exc}", file=sys.stderr)

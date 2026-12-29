@@ -375,7 +375,7 @@ def tick(root, now=None, backend_factory=docker.DockerBackend, supervisor=launch
                     import factory_assets
                     report["asset_requests"] = factory_assets.report(root)["assets"]
                     report["asset_report_status"] = "available"
-                except (FactoryError, OSError, ValueError, KeyError, TypeError):
+                except (FactoryError, OSError, ValueError, KeyError, TypeError, ImportError):
                     report["asset_report_status"] = "unavailable"
             report["finished_at"] = now().isoformat()
             launcher.atomic_json(target, report)

@@ -16,7 +16,7 @@ RUN test "$WORKER_UID" -gt 0 && test "$WORKER_GID" -gt 0 && \
     (if getent passwd "$WORKER_UID" >/dev/null; then usermod -d /home/factory -g "$WORKER_GID" "$(getent passwd "$WORKER_UID" | cut -d: -f1)"; else useradd -u "$WORKER_UID" -g "$WORKER_GID" -d /home/factory factory; fi) && \
     mkdir -p /home/factory /workspace /exchange /opt/factory && \
     chown "$WORKER_UID:$WORKER_GID" /home/factory /workspace /exchange && chmod 0700 /home/factory
-COPY scripts/agent_bridge.py scripts/factory_launcher.py scripts/factory_scheduler.py scripts/factory_worktree.py scripts/factory_container_worker.py /opt/factory/
+COPY scripts/agent_bridge.py scripts/factory_launcher.py scripts/factory_scheduler.py scripts/factory_worktree.py scripts/factory_common.py scripts/factory_container_worker.py /opt/factory/
 ENV HOME=/home/factory CODEX_HOME=/home/factory/.codex DISABLE_UPDATES=1 PYTHONDONTWRITEBYTECODE=1
 USER ${WORKER_UID}:${WORKER_GID}
 WORKDIR /workspace

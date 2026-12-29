@@ -16,3 +16,5 @@
 - Multimedia: read docs/factory/assets.md. Use existing original asset Skills and ChatGPT subscription only. No API/paid fallback, unverified headless generation, self-approved provenance or automatic approval. Asset features require actual checked files, explicit visual/listening review, exact SHA publication and existing Gate 2. No automatic overwrites.
 
 - Release Manager: read docs/factory/release.md. Separate operator-owned release runner and credentials, exact approved protected tag/workflow and internal-only Codemagic dispatch. No production APIs, automatic promotion, worker approval, or live dispatch without explicit operator authorization. Build completion is not store distribution.
+
+- Module Manager: docs/factory/modules.md. Selection is opt-in, fixed trusted catalog, side-by-side private bundles, no worker or release authority granted. Preserve old CLI compatibility, original project Skills and state. Never install unreviewed third-party plugin code or remove active runtimes.

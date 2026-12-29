@@ -1,6 +1,10 @@
-# Software Factory — Phases 1–6 (experimental, opt-in)
+# Software Factory — Phases 1–7 (experimental, opt-in)
 
 Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. Phase 2 adds real feature worktree provisioning, a durable dependency/approval coordinator and a mechanical PCM WAV validation gate. Phase 3 adds a bounded, opt-in CLI worker supervisor for trusted, separately isolated execution; real provider write access has not yet been validated. No production deployment.
+
+## Optional module selection
+
+[Module Manager](modules.md) supports selective private installation of Phases 1–7, dependency resolution, bundle verification and a shared CLI/config format for a future Web UI. Legacy script entrypoints stay compatible; installing a module does not activate it or authorize any external action.
 
 ## Requirements and observed environment
 

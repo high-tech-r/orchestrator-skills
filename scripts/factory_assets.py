@@ -21,7 +21,7 @@ import zlib
 
 import audio_asset_check as audio
 import image_asset_check as image
-import factory_launcher as launcher
+import factory_common as common
 import factory_scheduler as scheduler
 import factory_worktree as wt
 from factory_worktree import FactoryError
@@ -154,7 +154,7 @@ def folder_for(root):
 def save(folder, data):
     if len(json.dumps(data, ensure_ascii=False).encode("utf-8")) > MAX_STATE:
         raise FactoryError("Asset state size limit exceeded.")
-    launcher.atomic_json(folder / "state.json", data)
+    common.atomic_json(folder / "state.json", data)
 
 
 @contextmanager
@@ -170,7 +170,7 @@ def locked(root):
 
 
 def init(root, manifest):
-    with launcher.launcher_lock(root):
+    with common.launcher_lock(root):
         with scheduler.locked(root) as state:
             assets = validate_manifest(manifest, state)
             pins = {item["feature"]: scheduler.get_task(state, item["feature"])[0] for item in assets}
@@ -328,7 +328,7 @@ def publish(root, feature, max_pending_reviews=3):
     wt.feature_id(feature)
     if type(max_pending_reviews) is not int or not 1 <= max_pending_reviews <= 3:
         raise FactoryError("Review limit must be 1–3.")
-    with launcher.launcher_lock(root):
+    with common.launcher_lock(root):
         with locked(root) as (folder, data):
             items = [x for x in data["manifest"]["assets"] if x["feature"] == feature]
             if not items:
@@ -369,7 +369,7 @@ def publish(root, feature, max_pending_reviews=3):
                             actual = hash_copy(path, image.MAX_BYTES if item["kind"] == "image" else audio.MAX_BYTES, out)
                         if actual != expected:
                             raise FactoryError("Asset bytes changed during publication.")
-                    names = launcher.scoped_dirty(worktree, task["paths"])
+                    names = common.scoped_dirty(worktree, task["paths"])
                     if set(names) != {item["target"] for item, _, _ in candidates}:
                         raise FactoryError("Unexpected staged publication paths.")
                     wt.git(worktree, "--literal-pathspecs", "add", "--", *names)

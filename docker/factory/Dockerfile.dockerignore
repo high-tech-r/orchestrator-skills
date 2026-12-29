@@ -8,3 +8,4 @@
 !scripts/factory_scheduler.py
 !scripts/factory_worktree.py
 !scripts/factory_container_worker.py
+!scripts/factory_common.py

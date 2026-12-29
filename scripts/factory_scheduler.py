@@ -14,25 +14,18 @@ import os
 from pathlib import Path
 import re
 import secrets
-import stat
 import sys
-import tempfile
 from typing import Any, Iterator
 
 import factory_worktree as wt
 from factory_worktree import FactoryError
+# Compatibility exports for existing consumers.
+from factory_common import MAX_STATE_BYTES, nonempty, read_json, write_state, private_root
 
 MAX_TASKS = 50
-MAX_STATE_BYTES = 2 * 1024 * 1024
 STATES = {"pending", "provisioning", "running", "blocked", "submitted",
           "accepted", "provision_failed"}
 LOCKING = {"provisioning", "running", "blocked", "submitted", "provision_failed"}
-
-
-def nonempty(value: object) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value) > 1000:
-        raise FactoryError("Evidence/reason must be nonempty and at most 1000 characters.")
-    return value
 
 
 def unique_list(value: Any, validator, max_items: int) -> list[str]:
@@ -85,43 +78,6 @@ def validate_manifest(data: Any) -> dict:
     return data
 
 
-def read_json(path: Path, limit: int = MAX_STATE_BYTES) -> Any:
-    if path.is_symlink() or not path.is_file():
-        raise FactoryError("Expected a real regular file.")
-    with path.open("rb") as source:
-        data = source.read(limit + 1)
-    if len(data) > limit:
-        raise FactoryError("JSON file too large.")
-    try:
-        return json.loads(data)
-    except (ValueError, UnicodeError) as exc:
-        raise FactoryError("Invalid JSON.") from exc
-
-
-def write_state(root: Path, state: dict) -> None:
-    payload = json.dumps(state, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
-    if len(payload) > MAX_STATE_BYTES:
-        raise FactoryError("State size limit reached; archive and start a new batch.")
-    target = root / "state.json"
-    if target.is_symlink():
-        raise FactoryError("State file is a symlink.")
-    with tempfile.NamedTemporaryFile(dir=root, prefix=".state-", delete=False) as file:
-        name = Path(file.name)
-        try:
-            file.write(payload)
-            file.flush()
-            os.fsync(file.fileno())
-            os.replace(name, target)
-        finally:
-            if name.exists():
-                name.unlink()
-    fd = os.open(root, os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
 def validate_state(state: Any) -> dict:
     if not isinstance(state, dict) or set(state) != {"version", "repo", "manifest", "records", "events"}:
         raise FactoryError("Invalid factory state.")
@@ -148,13 +104,6 @@ def validate_state(state: Any) -> dict:
         if record["status"] == "accepted" and not record["gate2_evidence"]:
             raise FactoryError("Accepted task has no gate evidence.")
     return state
-
-
-def private_root(root: Path) -> None:
-    wt.canonical_dir(root)
-    info = root.stat()
-    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
-        raise FactoryError("Factory root must be private (owner, mode 0700).")
 
 
 @contextmanager
