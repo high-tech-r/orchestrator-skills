@@ -1,0 +1,12 @@
+[Unit]
+Description=Factory read-only operations polling (%i)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/factory-ops/%i.env
+ExecStart=/usr/bin/python3 -B %h/factory-ops-runtime/scripts/factory_operations.py --root %h/factory-ops-state/%i poll --read-only-key-confirmed
+TimeoutStartSec=60
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true

@@ -22,3 +22,5 @@
 - Deployment Manager: docs/factory/deployment.md. Separate trusted staging controller/runner and exact approved protected tag, workflow and immutable image. Do not expose deployment credentials/host Docker to workers. No production dispatch, automatic infrastructure changes or DB rollback; actual workflow/health receipts and human production handoff required.
 
 - Infrastructure Manager: docs/factory/infrastructure.md. Use only an independent trusted operator staging runner and separately verified account/backend/inventory. Exact saved-plan digest, human review and distinct health confirmation; no worker credentials, destructive changes, production apply, auto-retry or Ansible apply. Never claim live IaC acceptance from test doubles.
+
+- Operations Manager: docs/factory/operations.md. Optional trusted monitoring controller, read-only UptimeRobot key outside AI workers, no monitor mutation, raw log upload, production remediation or automatic worker activation. Review normalized incident candidates and obtain existing requirements/Gate 1 approvals before creating real development tasks. No live API or timer activation without explicit operator authorization.

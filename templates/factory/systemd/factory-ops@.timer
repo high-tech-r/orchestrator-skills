@@ -1,0 +1,12 @@
+[Unit]
+Description=Factory operations polling every five minutes (%i)
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=false
+Unit=factory-ops@%i.service
+
+[Install]
+WantedBy=timers.target

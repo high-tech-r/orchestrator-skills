@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "checks": [
+    {
+      "id": "example-web",
+      "source": "uptimerobot",
+      "kind": "availability",
+      "repository": "owner/example-web",
+      "monitor_id": 123456789
+    },
+    {
+      "id": "example-app-errors",
+      "source": "external",
+      "kind": "application_log",
+      "repository": "owner/example-web"
+    },
+    {
+      "id": "example-dependencies",
+      "source": "external",
+      "kind": "dependency",
+      "repository": "owner/example-web"
+    },
+    {
+      "id": "example-security",
+      "source": "external",
+      "kind": "security",
+      "repository": "owner/example-web"
+    }
+  ]
+}

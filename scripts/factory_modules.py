@@ -107,6 +107,15 @@ CATALOG = {
         "description": "Staging-only saved IaC plan approval and apply; Ansible simulation only.",
         "requirements": ["trusted operator IaC runner", "pinned Terraform/OpenTofu or Ansible", "separate staging account/state"],
     },
+    "operations_manager": {
+        "phase": 10, "requires": ["core"],
+        "commands": {"ops": "scripts/factory_operations.py"},
+        "files": ["scripts/factory_operations.py", "docs/factory/operations.md",
+                  "templates/factory/operations.example.json", "templates/factory/operations-observation.example.json",
+                  "templates/factory/systemd/factory-ops@.service", "templates/factory/systemd/factory-ops@.timer"],
+        "description": "Read-only UptimeRobot and normalized signals, deduplicated incident ledger, unapproved repair candidates.",
+        "requirements": ["trusted monitoring controller", "optional UptimeRobot read-only key", "operator-approved check mapping"],
+    },
 }
 PROFILES = {
     "minimal": [],
@@ -117,6 +126,7 @@ PROFILES = {
     "release": ["release_manager"],
     "deployment": ["deployment_manager"],
     "infrastructure": ["infrastructure_manager"],
+    "operations": ["operations_manager"],
     "web_service": ["nightly_scheduler", "deployment_manager"],
     "mobile_game": ["nightly_scheduler", "multimedia_manager", "release_manager"],
     "full": [name for name in CATALOG if name != "core"],
