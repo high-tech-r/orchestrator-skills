@@ -1,0 +1,220 @@
+"""Launcher tests use fake CLI adapters plus actual subprocesses and Git."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import factory_launcher as launcher
+import factory_scheduler as scheduler
+import factory_worktree as wt
+import test_factory_scheduler as fixtures
+
+
+class FakeAdapter:
+    unavailable = set()
+    behaviors = {}
+
+    def __init__(self, provider):
+        self.provider = provider
+        self.env = {"PATH": os.environ["PATH"]}
+
+    def authenticate(self, cwd, timeout):
+        return self.provider not in self.unavailable
+
+    def command(self, directory):
+        behavior = self.behaviors.get(directory.name, "ready")
+        file = "src/a.txt" if directory.name == "F-001" else "src/b.txt"
+        program = """
+import json, pathlib, sys, time
+directory, behavior, file = sys.argv[1:]
+if behavior == "timeout":
+    time.sleep(60)
+elif behavior == "fail":
+    sys.exit(9)
+elif behavior == "blocked":
+    pathlib.Path(directory, "result.json").write_text(json.dumps({"status":"blocked", "detail":"approval required"}))
+else:
+    if behavior == "escape":
+        file = "src/outside.txt"
+    pathlib.Path(file).write_text("implemented")
+    pathlib.Path(directory, "result.json").write_text(json.dumps({"status":"ready", "detail":"fake test receipt"}))
+"""
+        return [sys.executable, "-c", program, str(directory), behavior, file]
+
+    def result(self, directory):
+        return launcher.result_value(json.loads((directory / "result.json").read_text()))
+
+
+class LauncherTests(unittest.TestCase):
+    # Reuse fixture helpers without inheriting and rerunning scheduler tests.
+    setUp = fixtures.FactoryTests.setUp
+    git = fixtures.FactoryTests.git
+    task = fixtures.FactoryTests.task
+    initialize = fixtures.FactoryTests.initialize
+    report = fixtures.FactoryTests.report
+    claim = fixtures.FactoryTests.claim
+
+    def plan(self, **kwargs):
+        with scheduler.locked(self.root) as state:
+            tasks = {t["id"]: {**{k: t[k] for k in ("base", "provider", "paths", "gate1_evidence")},
+                               "instruction": "Change file and test", "resume_evidence": None}
+                     for t in state["manifest"]["tasks"]}
+        return {"batch_seconds": 10, "worker_seconds": 3, "max_starts": 10, "max_pending_reviews": 3, "tasks": tasks, **kwargs}
+
+    def run_fake(self, plan, behaviors=None, unavailable=()):
+        FakeAdapter.unavailable = set(unavailable)
+        FakeAdapter.behaviors = behaviors or {}
+        folder = self.root / ("run-" + str(time.monotonic_ns()))
+        folder.mkdir(mode=0o700)
+        with patch.object(launcher, "Adapter", FakeAdapter):
+            return launcher.supervise(self.root, plan, folder)
+
+    def test_parallel_checkpoints_and_no_main_change(self):
+        self.initialize(self.task("F-001"), self.task("F-002", ("src/b.txt",), provider="claude"))
+        r = self.run_fake(self.plan())
+        self.assertEqual(r["tasks"], {"F-001": "submitted", "F-002": "submitted"})
+        for item in self.report().values():
+            self.assertEqual(item["status"], "submitted")
+            self.assertIsNone(item["gate2_evidence"])
+        self.assertEqual(self.git(self.repo, "rev-parse", "main"), self.base)
+        self.assertEqual((self.repo / "src/a.txt").read_text(), "base\n")
+
+    def test_auth_failure_skips_provider_and_other_provider_runs(self):
+        self.initialize(self.task("F-001", provider="claude"), self.task("F-002", ("src/b.txt",)))
+        r = self.run_fake(self.plan(), unavailable=["claude"])
+        self.assertEqual(r["tasks"]["F-001"], "subscription_auth_unconfirmed")
+        self.assertEqual(r["tasks"]["F-002"], "submitted")
+        self.assertEqual(self.report()["F-001"]["status"], "pending")
+        self.assertEqual(r["provider_holds"], ["claude"])
+
+    def test_failure_holds_provider_but_not_other_provider(self):
+        self.initialize(self.task("F-001"), self.task("F-002", ("src/b.txt",), provider="claude"),
+                        self.task("F-003", ("src/c.txt",)), parallel=1)
+        r = self.run_fake(self.plan(), {"F-001": "fail"})
+        self.assertEqual(r["tasks"], {"F-001": "cli_failed", "F-002": "submitted", "F-003": "provider_held"})
+        self.assertEqual(self.report()["F-001"]["status"], "blocked")
+
+    def test_blocked_and_timeout_release_slots(self):
+        self.initialize(self.task("F-001"), self.task("F-002", ("src/b.txt",)), parallel=1)
+        r = self.run_fake(self.plan(worker_seconds=1), {"F-001": "timeout"})
+        self.assertEqual(r["tasks"]["F-001"], "timed_out")
+        self.assertEqual(r["tasks"]["F-002"], "submitted")
+        self.assertEqual(self.report()["F-001"]["status"], "blocked")
+
+    def test_explicit_resume_with_new_lease(self):
+        self.initialize(self.task("F-001"))
+        self.run_fake(self.plan(), {"F-001": "blocked"})
+        plan = self.plan()
+        plan["tasks"]["F-001"]["resume_evidence"] = "Operator checked old process stopped and checkpoint clean"
+        r = self.run_fake(plan)
+        self.assertEqual(r["tasks"]["F-001"], "submitted")
+        self.assertEqual(self.report()["F-001"]["status"], "submitted")
+
+    def test_out_of_scope_not_committed(self):
+        self.initialize(self.task("F-001"))
+        r = self.run_fake(self.plan(), {"F-001": "escape"})
+        self.assertEqual(r["tasks"]["F-001"], "checkpoint_or_result_rejected")
+        c = self.report()["F-001"]
+        self.assertEqual(c["status"], "blocked")
+        path = Path(c["worktree"])
+        self.assertEqual(self.git(path, "rev-parse", "HEAD"), self.base)
+        self.assertTrue((path / "src/outside.txt").exists())
+
+    def test_tier_s_waits_independent_task_runs(self):
+        self.initialize(self.task("F-001", tier="S"), self.task("F-002", ("src/b.txt",)))
+        r = self.run_fake(self.plan())
+        self.assertEqual(r["tasks"]["F-001"], "design_approval_required")
+        self.assertEqual(r["tasks"]["F-002"], "submitted")
+
+    def test_plan_drift_refused(self):
+        self.initialize(self.task("F-001"))
+        p = self.plan()
+        p["tasks"]["F-001"]["paths"] = ["src"]
+        with scheduler.locked(self.root) as state:
+            with self.assertRaises(wt.FactoryError):
+                launcher.validate_plan(p, state)
+
+    def test_stop_marker_and_lock(self):
+        self.initialize(self.task("F-001"))
+        runs = self.root / "runs"
+        runs.mkdir(mode=0o700)
+        folder = runs / ("a" * 32)
+        folder.mkdir(mode=0o700)
+        launcher.atomic_json(folder / "report.json", {"status": "running", "tasks": {"F-001": "running"}})
+        launcher.request_stop(self.root, folder.name, "F-001")
+        self.assertTrue(launcher.stopped(folder, "F-001"))
+        self.assertFalse(launcher.stopped(folder))
+        with launcher.launcher_lock(self.root):
+            with self.assertRaises(wt.FactoryError):
+                with launcher.launcher_lock(self.root):
+                    pass
+
+    def test_review_limit_reserves_slots(self):
+        self.initialize(self.task("F-001"), self.task("F-002", ("src/b.txt",)),
+                        self.task("F-003", ("src/c.txt",)), self.task("F-004", ("src/d.txt",)), parallel=8)
+        # Simulate three existing submitted/running reservations to test admission.
+        plan = self.plan()
+        with scheduler.locked(self.root) as state:
+            for task_id in ("F-001", "F-002", "F-003"):
+                scheduler.claim(self.root, state, task_id)
+        r = self.run_fake(plan)
+        self.assertEqual(r["started"], 0)
+        self.assertEqual(r["tasks"]["F-004"], "review_limit")
+
+    def test_live_stop_releases_slot_and_preserves_other_worker(self):
+        self.initialize(self.task("F-001"), self.task("F-002", ("src/b.txt",)), parallel=1)
+        FakeAdapter.behaviors = {"F-001": "timeout"}
+        FakeAdapter.unavailable = set()
+        folder = self.root / "runs" / ("b" * 32)
+        folder.parent.mkdir(mode=0o700)
+        folder.mkdir(mode=0o700)
+        def stopper():
+            limit = time.monotonic() + 4
+            while time.monotonic() < limit:
+                if (folder / "F-001" / "stdout.log").exists():
+                    launcher.request_stop(self.root, folder.name, "F-001")
+                    return
+                time.sleep(0.02)
+        thread = threading.Thread(target=stopper)
+        thread.start()
+        try:
+            with patch.object(launcher, "Adapter", FakeAdapter):
+                r = launcher.supervise(self.root, self.plan(), folder)
+        finally:
+            thread.join(timeout=5)
+        self.assertEqual(r["tasks"]["F-001"], "stopped")
+        self.assertEqual(r["tasks"]["F-002"], "submitted")
+
+    def test_adapter_auth_and_flags(self):
+        with patch.object(launcher.shutil, "which", return_value="/trusted/claude"), patch.object(
+                launcher.bridge, "run_process", return_value=(0, b'{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max"}', b"")):
+            adapter = launcher.Adapter("claude")
+            self.assertTrue(adapter.authenticate(self.root, 1))
+            command = adapter.command(self.root)
+            self.assertNotIn("--permission-mode", command)
+            self.assertNotIn("--dangerously-skip-permissions", command)
+        with patch.object(launcher.shutil, "which", return_value="/trusted/codex"), patch.object(
+                launcher.bridge, "run_process", return_value=(0, b"Logged in using API key", b"")):
+            adapter = launcher.Adapter("codex")
+            self.assertFalse(adapter.authenticate(self.root, 1))
+            command = adapter.command(self.root)
+            self.assertIn("workspace-write", command)
+            self.assertNotIn("danger-full-access", command)
+
+    def test_claude_denial_not_submitted(self):
+        folder = self.home
+        (folder / "stdout.log").write_text(json.dumps({"type": "result", "subtype": "success",
+            "is_error": False, "permission_denials": [{"tool_name": "Bash"}],
+            "structured_output": {"status": "ready", "detail": "not really"}}))
+        self.assertEqual(launcher.Adapter("claude").result(folder)["status"], "blocked")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,6 +1,6 @@
-# Software Factory — Phases 1–2 (experimental, opt-in)
+# Software Factory — Phases 1–3 (experimental, opt-in)
 
-Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. Phase 2 adds real feature worktree provisioning, a durable dependency/approval coordinator and a mechanical PCM WAV validation gate. It is not an autonomous implementation or production-deployment system yet.
+Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. Phase 2 adds real feature worktree provisioning, a durable dependency/approval coordinator and a mechanical PCM WAV validation gate. Phase 3 adds a bounded, opt-in CLI worker supervisor for trusted, separately isolated execution; real provider write access has not yet been validated. No production deployment.
 
 ## Requirements and observed environment
 
@@ -33,7 +33,7 @@ Avoid per-tool blanket approval and "allow all". Agree once per work batch on **
 | Read approved files; run tests/lints using pre-agreed fixed commands | Eligible for pre-approval in isolated environment (test runners can execute arbitrary project code; isolation is needed) |
 | External review of exact approved snapshot | Run using this POC; one batch approval, no per-command UI prompts |
 | Generate assets using built-in ChatGPT | Defer until verified, approve references and budget/allowance up front |
-| Edit approved files in a feature worktree; commit on feature branch | Worktree scheduling implemented; autonomous write adapter still deferred pending isolation |
+| Edit approved files in a feature worktree; commit on feature branch | Worktree scheduling and bounded launcher implemented; operator-provided isolation and real CLI acceptance required |
 | Tier S design / S,A merge checkpoints | Human review remains as specified by existing Tier |
 | New secret access, outbound data beyond scope, dependency changes outside approved scope, paid usage, push/merge/deploy | Human checkpoint; no unattended approval |
 | Force push, self-granted permissions, forbidden operations | Keep current deny floor; never auto-approve |
@@ -61,6 +61,10 @@ Jobs are ordered, at most 20; dependencies must point to earlier jobs. An unreso
 
 The Phase 2 coordinator implements feature branch allocation, private durable state, dependency and parallel limit checks, scoped path/resource conflicts, Tier approval checkpoints, leased worker receipts and exact committed-diff verification. It never launches workers or merges to main. See [worktree scheduler setup, acceptance matrix and examples](worktrees.md).
 
+## Worker Launcher
+
+Phase 3 starts/monitors/stops native Claude Code and Codex CLI processes, preserves workspace edits and submits scoped local checkpoints for review. Provider failures hold further starts for that provider; independent tasks continue. See [launcher setup, stop/resume and limitations](launcher.md). No automatic approval or provider fallback.
+
 ## Multimedia assets
 
 Image generation remains subscription-only with unverified non-interactive access. Audio generation is now in scope: original BGM, sound effects, ambience, narration and stereo. A PCM WAV quality checker is implemented; generation/return of files through a local non-interactive Sound adapter remains unverified and deferred. See [audio pipeline and checks](audio.md). Neither adapter falls back to a paid API.
@@ -76,4 +80,4 @@ Image generation remains subscription-only with unverified non-interactive acces
 | R5 | Image, audio and implementation actions unavailable until verified | queue deferral tests |
 | R6 | No changes to existing hooks, gates, or default pipeline | separate opt-in files and README link |
 
-Design check: schema and adapter agree; no new dependencies; no existing authority is overridden. Integration status: unit tests passed; live CLI failed in development environment; user WSL2 acceptance still pending. Gate 3 remains optional/advisory. For the next phase, test a real snapshot on WSL2, verify built-in image and sound output through subscription-authenticated Codex without paid fallback, and implement an isolated, bounded worker launcher before enabling unattended writes. 
+Design check: schema and adapter agree; no new dependencies; no existing authority is overridden. Integration status: unit tests passed; live CLI failed in development environment; user WSL2 acceptance still pending. Gate 3 remains optional/advisory. For the next phase, test a real snapshot on WSL2, verify built-in image and sound output through subscription-authenticated Codex without paid fallback, and validate the bounded worker launcher in a separately isolated operator-managed environment before enabling unattended writes. 

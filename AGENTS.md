@@ -6,3 +6,5 @@
 - Do not use API credentials, paid overage, alternative providers, automatic merging, or production deployment for the Factory POC.
 - Feature scheduling is opt-in: read `docs/factory/worktrees.md` and use a private single-writer coordinator state. Workers cannot self-approve or merge. Worktrees are not OS isolation. Audio generation is deferred until subscription-only integration is verified; supplied PCM WAV checks are available.
 - For the Python POC run `python3 -m unittest discover -s tests -v` (stdlib only). Do not claim live WSL/Claude/image generation validation on the basis of test doubles.
+
+- Worker Launcher: read `docs/factory/launcher.md`. Require operator-approved task plan, separately isolated trusted execution and disabled paid usage. Never auto-approve or retry, override a stricter posture, or treat CLI success as Gate 2. No real WSL integration is claimed without acceptance testing.
