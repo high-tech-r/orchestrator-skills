@@ -17,7 +17,7 @@ from typing import Any
 import agent_bridge as bridge
 
 MAX_JOBS = 20
-KINDS = {"review", "human_checkpoint", "image_generation", "implementation"}
+KINDS = {"review", "human_checkpoint", "image_generation", "audio_generation", "implementation"}
 
 
 def read_bounded(path: Path, limit: int) -> bytes:

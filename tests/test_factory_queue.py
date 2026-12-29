@@ -61,12 +61,12 @@ class QueueTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             queue.validate_manifest({"jobs": [self.review("a", ["b"]), self.review("b")]})
 
-    def test_unverified_image_and_implementation_deferred(self):
+    def test_unverified_image_audio_and_implementation_deferred(self):
         jobs = [{"id": kind, "kind": kind, "depends_on": [], "reason": "not enabled"}
-                for kind in ("image_generation", "implementation")]
+                for kind in ("image_generation", "audio_generation", "implementation")]
         with patch.object(bridge, "review_snapshot") as provider:
             self.assertEqual([j["status"] for j in queue.run_manifest({"jobs": jobs})],
-                             ["deferred_approval", "deferred_approval"])
+                             ["deferred_approval", "deferred_approval", "deferred_approval"])
         provider.assert_not_called()
 
     def test_no_time_left_does_not_call(self):

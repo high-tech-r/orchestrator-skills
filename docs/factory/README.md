@@ -1,6 +1,6 @@
-# Software Factory — Phase 1 (experimental, opt-in)
+# Software Factory — Phases 1–2 (experimental, opt-in)
 
-Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. It is not an autonomous implementation or production-deployment system yet.
+Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. Phase 2 adds real feature worktree provisioning, a durable dependency/approval coordinator and a mechanical PCM WAV validation gate. It is not an autonomous implementation or production-deployment system yet.
 
 ## Requirements and observed environment
 
@@ -33,7 +33,7 @@ Avoid per-tool blanket approval and "allow all". Agree once per work batch on **
 | Read approved files; run tests/lints using pre-agreed fixed commands | Eligible for pre-approval in isolated environment (test runners can execute arbitrary project code; isolation is needed) |
 | External review of exact approved snapshot | Run using this POC; one batch approval, no per-command UI prompts |
 | Generate assets using built-in ChatGPT | Defer until verified, approve references and budget/allowance up front |
-| Edit approved files in a feature worktree; commit on feature branch | Next phase; pre-approve scope after actual adapter isolation is implemented |
+| Edit approved files in a feature worktree; commit on feature branch | Worktree scheduling implemented; autonomous write adapter still deferred pending isolation |
 | Tier S design / S,A merge checkpoints | Human review remains as specified by existing Tier |
 | New secret access, outbound data beyond scope, dependency changes outside approved scope, paid usage, push/merge/deploy | Human checkpoint; no unattended approval |
 | Force push, self-granted permissions, forbidden operations | Keep current deny floor; never auto-approve |
@@ -55,23 +55,15 @@ Example manifest (real absolute path and SHA-256 required; get hash with `sha256
 python3 scripts/factory_queue.py --manifest /absolute/approved-jobs.json --timeout 180 --batch-seconds 900 > /absolute/batch-report.json
 ```
 
-Jobs are ordered, at most 20; dependencies must point to earlier jobs. An unresolved predecessor defers dependent work, never unrelated work. Unknown actions fail before starting. Approval checkpoints, implementation and image jobs are deferred by the POC. A changed snapshot is blocked. A review pass is not an authorization for a subsequent external action. Exit 0 means all selected reviews returned advisory pass, 2 means follow-up needed, 1 means invalid launch. The caller controls report location and must protect it from accidental commit.
+Jobs are ordered, at most 20; dependencies must point to earlier jobs. An unresolved predecessor defers dependent work, never unrelated work. Unknown actions fail before starting. Approval checkpoints, implementation, image and audio jobs are deferred by the review batch. A changed snapshot is blocked. A review pass is not an authorization for a subsequent external action. Exit 0 means all selected reviews returned advisory pass, 2 means follow-up needed, 1 means invalid launch. The caller controls report location and must protect it from accidental commit.
 
-## Next phase: feature worktrees and single-writer orchestrator
+## Feature worktrees and single-writer orchestrator
 
-```
-repo main (protected; human merge)
-  ├─ feat/F-101  -> ../worktrees/F-101 (Claude or Codex)
-  ├─ feat/F-102  -> ../worktrees/F-102 (Claude or Codex)
-  └─ feat/F-103  -> ../worktrees/F-103 (waiting for approval)
-```
+The Phase 2 coordinator implements feature branch allocation, private durable state, dependency and parallel limit checks, scoped path/resource conflicts, Tier approval checkpoints, leased worker receipts and exact committed-diff verification. It never launches workers or merges to main. See [worktree scheduler setup, acceptance matrix and examples](worktrees.md).
 
-- One feature = one branch and Git worktree, based on a verified base SHA. Only the coordinator creates branches/worktrees after verifying the agreed scope, unique path and a clean base. No automatic merge, checkout of another agent's dirty branch, or deletion.
-- Dependency DAG: independent low-risk features can progress while an S/A gate waits. Explicit shared-file locks and conflict detection prevent simultaneous edits to central manifests, shared code or build resources. Build/CI artifacts and secret-free receipts are tied to the exact commit SHA.
-- Existing `.orchestrator/project_status.yaml` and `docs/backlog.html` have one writer: the coordinator. Worker progress is emitted as separate structured receipts; workers never update the global backlog, bypass a Tier gate, or treat an advisory pass as a gate pass. The present orchestrate Skill is feature-serial; opt-in parallel execution needs an explicit state model and compatibility migration before changing it.
-- Each worker uses pre-agreed file/path and command scope, bounded runtime and retries, no arbitrary shell delegation. A safe implementation adapter requires real OS/write isolation, not just prompt instructions. Worktree alone does not isolate secrets, the shared .git object/ref store, dependencies or other OS resources.
-- At gate checkpoints keep the worktree and checkpoint SHA, record why approval is required, and schedule another independent task. After approval, revalidate that exact SHA, rerun required tests and review changed base/diff before merge.
-- The morning report should group approval decisions by feature, with diff and test evidence rather than a stream of routine subprocess approvals. This is a proposed next step; no worktree provisioning, implementation adapter, durable queue/resume or scheduled overnight execution is enabled here.
+## Multimedia assets
+
+Image generation remains subscription-only with unverified non-interactive access. Audio generation is now in scope: original BGM, sound effects, ambience, narration and stereo. A PCM WAV quality checker is implemented; generation/return of files through a local non-interactive Sound adapter remains unverified and deferred. See [audio pipeline and checks](audio.md). Neither adapter falls back to a paid API.
 
 ## Quality gates and acceptance
 
@@ -81,7 +73,7 @@ repo main (protected; human merge)
 | R2 | Invalid or failed results never become success | schema/timeout/CLI failure tests |
 | R3 | Independent review continues if checkpoint/dependency is blocked | test_factory_queue: checkpoint/failure tests |
 | R4 | Manifest is bounded, validated before execution and snapshot content pinned | manifest/hash/time budget tests |
-| R5 | Image and implementation actions unavailable until verified | queue deferral tests |
+| R5 | Image, audio and implementation actions unavailable until verified | queue deferral tests |
 | R6 | No changes to existing hooks, gates, or default pipeline | separate opt-in files and README link |
 
-Design check: schema and adapter agree; no new dependencies; no existing authority is overridden. Integration status: unit tests passed; live CLI failed in development environment; user WSL2 acceptance still pending. Gate 3 remains optional/advisory. For the next phase, test a real snapshot on WSL2, verify a built-in imagegen can produce a real PNG through `codex exec` without paid fallback, and review the approval/worktree design before enabling writes. 
+Design check: schema and adapter agree; no new dependencies; no existing authority is overridden. Integration status: unit tests passed; live CLI failed in development environment; user WSL2 acceptance still pending. Gate 3 remains optional/advisory. For the next phase, test a real snapshot on WSL2, verify built-in image and sound output through subscription-authenticated Codex without paid fallback, and implement an isolated, bounded worker launcher before enabling unattended writes. 

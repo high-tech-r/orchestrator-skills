@@ -4,4 +4,5 @@
 - Preserve Claude Code's existing permission posture and deny floor. Do not modify security settings to make delegation easier.
 - Factory integration is opt-in. See `docs/factory/README.md`; use explicitly approved snapshots only. A review result is not a gate approval.
 - Do not use API credentials, paid overage, alternative providers, automatic merging, or production deployment for the Factory POC.
+- Feature scheduling is opt-in: read `docs/factory/worktrees.md` and use a private single-writer coordinator state. Workers cannot self-approve or merge. Worktrees are not OS isolation. Audio generation is deferred until subscription-only integration is verified; supplied PCM WAV checks are available.
 - For the Python POC run `python3 -m unittest discover -s tests -v` (stdlib only). Do not claim live WSL/Claude/image generation validation on the basis of test doubles.
