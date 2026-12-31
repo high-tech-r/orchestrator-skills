@@ -14,7 +14,9 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 
+import factory_egress_proxy as egress_proxy
 import factory_launcher as launcher
 import factory_scheduler as scheduler
 import factory_worktree as wt
@@ -25,20 +27,36 @@ MAX_BYTES = 1024 * 1024 * 1024
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 SAFE_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}")
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
-POLICY_DIRS = {".claude", ".codex", ".orchestrator", ".github"}
+POLICY_DIRS = {".agents", ".claude", ".codex", ".orchestrator", ".github"}
 POLICY_FILES = {"AGENTS.md", "CLAUDE.md"}
+# Docker's v29.5.3 default profile plus only what Codex's own sandbox needs.
+SECCOMP = Path(__file__).resolve().parents[1] / "docker/factory/seccomp.json"
+SECCOMP_SHA256 = "24ab5b0d0f050002a44b45d6062ffa8eada536fdc5fd6c490c94cf88511c8f19"
+CONFIG_KEYS = {"image", "network", "outbound", "namespace", "egress_hosts"}
+ISOLATED = "com.docker.network.bridge.gateway_mode_ipv4"
+EGRESS_CHECK_SECONDS = 5
+PROXY_ALIAS = "factory-egress"
+PROBE_LABEL = "egress-probe"
+PROXY_PORT = 3128
+PROXY_URL = f"http://{PROXY_ALIAS}:{PROXY_PORT}"
 
 
 def config(value):
-    if not isinstance(value, dict) or set(value) != {"image", "network", "namespace"}:
-        raise FactoryError("Docker config requires image ID, approved network and namespace.")
+    if not isinstance(value, dict) or set(value) != CONFIG_KEYS:
+        raise FactoryError("Docker config requires image ID, internal network, outbound network, "
+                           "namespace and approved egress_hosts.")
     if not isinstance(value["image"], str) or not IMAGE_ID.fullmatch(value["image"]):
         raise FactoryError("Use a locally inspected immutable image ID (sha256:...).")
-    for key in ("network", "namespace"):
+    for key in ("network", "outbound", "namespace"):
         if not isinstance(value[key], str) or not SAFE_NAME.fullmatch(value[key]):
             raise FactoryError("Invalid Docker network or namespace name.")
-    if value["network"] in ("host", "bridge", "none", "default"):
-        raise FactoryError("Use a dedicated operator-approved restricted bridge network.")
+    if ({value["network"], value["outbound"]} & {"host", "bridge", "none", "default"}
+            or value["network"] == value["outbound"]):
+        raise FactoryError("Use separate dedicated internal and outbound bridge networks.")
+    hosts = value["egress_hosts"]
+    if (not isinstance(hosts, list) or not 0 < len(hosts) <= 32
+            or not all(egress_proxy.valid_host(h) for h in hosts) or len(set(hosts)) != len(hosts)):
+        raise FactoryError("egress_hosts requires unique exact lowercase host names, no wildcards or IPs.")
     if not os.getuid() or not os.getgid():
         raise FactoryError("Run coordinator as a non-root user.")
     return value
@@ -46,7 +64,7 @@ def config(value):
 
 def secret_path(name):
     return any(p.startswith(".env") or p in {".ssh", ".aws", ".gnupg", ".git", ".netrc",
-                ".npmrc", ".pypirc", "credentials.json", "auth.json", ".credentials.json"} or
+                ".mcp.json", ".npmrc", ".pypirc", "credentials.json", "auth.json", ".credentials.json"} or
                p.endswith((".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"))
                for p in name.casefold().split("/"))
 
@@ -116,6 +134,8 @@ def export_snapshot(source, target):
             name = wt.path_scope(name.decode("utf-8"))
         except (ValueError, UnicodeError) as exc:
             raise FactoryError("Invalid tracked file entry.") from exc
+        if name.casefold().endswith(".codex/config.toml"):
+            raise FactoryError("Project Codex configuration could change worker tools; review and exclude it first.")
         if stage != b"0" or mode not in (b"100644", b"100755") or secret_path(name):
             raise FactoryError("Tracked secret-like path, symlink, submodule or unsupported file mode.")
         source_file = source / name
@@ -184,6 +204,14 @@ def apply_snapshot(source, target, before, scopes):
     return changed
 
 
+class EgressChanged(FactoryError):
+    """Worker was removed unstarted because its approved egress changed."""
+
+
+class MembersChanged(FactoryError):
+    """Inconclusive reading: a member started or finished meanwhile. Not a violation."""
+
+
 class DockerCLI:
     def __init__(self):
         self.executable = shutil.which("docker")
@@ -204,11 +232,18 @@ class DockerCLI:
             raise FactoryError("Docker " + args[0] + " failed.")
         return p.stdout.decode("utf-8").strip()
 
-    def inspect(self, kind, name):
-        value = json.loads(self.call(kind, "inspect", name))
+    def inspect(self, kind, name, timeout=20):
+        value = json.loads(self.call(kind, "inspect", name, timeout=timeout))
         if not isinstance(value, list) or len(value) != 1 or not isinstance(value[0], dict):
             raise FactoryError("Unexpected Docker inspect response.")
         return value[0]
+
+
+def seccomp_option():
+    """Never fall back to unconfined, and refuse a profile edited without review."""
+    if digest(SECCOMP, regular(SECCOMP))[0] != SECCOMP_SHA256:
+        raise FactoryError("Worker seccomp profile differs from the reviewed version.")
+    return ["--security-opt", "seccomp=" + str(SECCOMP)]
 
 
 def mount(kind, source, target, readonly=False):
@@ -226,6 +261,7 @@ class DockerAdapter(launcher.Adapter):
         # Real subscription auth is performed inside the container with that
         # provider's dedicated volume. Host CLI/account are never consulted.
         try:
+            self.backend.check_egress()
             self.backend.check_volume(self.provider)
             return True
         except (FactoryError, ValueError, OSError):
@@ -241,8 +277,10 @@ class DockerAdapter(launcher.Adapter):
 
 
 class DockerWorker(launcher.Worker):
-    def __init__(self, claim, adapter, directory, process, deadline, backend, container, baseline):
+    def __init__(self, claim, adapter, directory, process, deadline, backend, container, baseline, egress=None):
         super().__init__(claim, adapter, directory, process, deadline)
+        self.egress = egress
+        self.next_check = 0
         self.backend = backend
         self.container = container
         self.baseline = baseline
@@ -266,6 +304,7 @@ class DockerWorker(launcher.Worker):
             super().terminate()
             self.backend.cli.call("rm", self.container)
             self.removed = True
+            self.backend.workers.discard(self.container)
         except (FactoryError, OSError, subprocess.TimeoutExpired, KeyError, ValueError) as exc:
             raise launcher.RecoveryRequired("Docker container state uncertain; retain lease and inspect private receipt.") from exc
 
@@ -273,6 +312,15 @@ class DockerWorker(launcher.Worker):
         result = super().poll(folder, batch_deadline)
         # Docker client can exit independently of its container. Actual
         # container exit is rechecked before collecting a successful result.
+        # Detection only: changes outside this coordinator cannot be prevented.
+        if result == "exited" or (result is None and time.monotonic() >= self.next_check):
+            self.next_check = time.monotonic() + EGRESS_CHECK_SECONDS
+            limit = min(self.deadline, batch_deadline)
+            matches = self.backend.egress_matches(self.egress, limit)
+            # The check takes time: a stop or deadline reached meanwhile wins.
+            result = super().poll(folder, batch_deadline)
+            if not matches and result not in ("stopped", "timed_out"):
+                return "egress_changed"
         return result
 
 
@@ -283,9 +331,119 @@ class DockerBackend:
         image = self.cli.inspect("image", self.settings["image"])
         if image.get("Id") != self.settings["image"] or image.get("Config", {}).get("Volumes"):
             raise FactoryError("Unexpected image ID or implicit image volume.")
-        network = self.cli.inspect("network", self.settings["network"])
-        if network.get("Name") != self.settings["network"] or network.get("Driver") != "bridge":
-            raise FactoryError("Dedicated bridge network not found.")
+        self.image_env = image["Config"].get("Env") or []
+        self.workers = set()  # exact IDs created by this supervisor
+        self.check_egress()
+
+    def inspect(self, kind, name, limit=None):
+        """Inspect within the caller's remaining time, so a check cannot outlive a deadline."""
+        remaining = 20 if limit is None else min(20, limit - time.monotonic())
+        if remaining <= 0:
+            raise FactoryError("No time left to verify the worker network.")
+        return self.cli.inspect(kind, name, timeout=remaining)
+
+    def check_networks(self, limit=None):
+        found = []
+        for key, internal in (("network", True), ("outbound", False)):
+            network = self.inspect("network", self.settings[key], limit)
+            if (network.get("Name") != self.settings[key] or network.get("Driver") != "bridge"
+                    or (network.get("Labels") or {}).get("factory.namespace") != self.settings["namespace"]):
+                raise FactoryError("Dedicated labelled bridge network not found.")
+            # An internal network has no route out except through the proxy.
+            if network.get("Internal") is not internal:
+                raise FactoryError("Worker network must be internal and outbound network must not be.")
+            # Without isolated mode the bridge keeps a host address reachable by workers.
+            if internal and ((network.get("Options") or {}).get(ISOLATED) != "isolated"
+                             or network.get("EnableIPv6") is not False):
+                raise FactoryError("Worker network requires isolated IPv4 gateway mode and no IPv6.")
+            found.append(network)
+        return found
+
+    def proxy_name(self):
+        return "factory-" + self.settings["namespace"] + "-egress"
+
+    def proxy_command(self):
+        command = ["/opt/factory/factory_egress_proxy.py", "--listen", PROXY_ALIAS, "--port", str(PROXY_PORT)]
+        for host in sorted(self.settings["egress_hosts"]):
+            command += ["--allow", host]
+        return command
+
+    def check_egress(self, limit=None):
+        """Refuse to run workers unless the approved proxy is their only way out.
+
+        Returns the identity to compare while a worker runs. A container may
+        start or finish between two reads; only such an inconclusive reading is
+        repeated once in full. An observed violation is final and never re-read.
+        """
+        try:
+            return self.check_egress_once(limit)
+        except MembersChanged:
+            return self.check_egress_once(limit)
+
+    def check_egress_once(self, limit):
+        internal, outbound = self.check_networks(limit)
+        info = self.inspect("container", self.proxy_name(), limit)
+        state = info.get("State") or {}
+        actual = info.get("Config") or {}
+        networks = (info.get("NetworkSettings") or {}).get("Networks") or {}
+        aliased = {name for name, value in networks.items() if PROXY_ALIAS in (value.get("Aliases") or [])}
+        if (info.get("Name") != "/" + self.proxy_name() or state.get("Status") != "running"
+                or state.get("Running") is not True or any(state.get(k) is not False for k in ("Paused", "Restarting", "Dead"))
+                or info.get("Image") != self.settings["image"]
+                or (actual.get("Labels") or {}).get("factory.egress") != self.settings["namespace"]
+                or actual.get("Entrypoint") != ["/usr/bin/python3"]
+                or actual.get("Cmd") != self.proxy_command()
+                or set(networks) != {self.settings["network"], self.settings["outbound"]}
+                or aliased != {self.settings["network"]}
+                or info.get("Mounts") or (info.get("HostConfig") or {}).get("PortBindings")):
+            raise FactoryError("Running egress proxy does not match the approved configuration.")
+        host = info.get("HostConfig") or {}
+        if (host.get("ReadonlyRootfs") is not True or host.get("Privileged") is not False
+                or host.get("CapDrop") != ["ALL"] or host.get("CapAdd") or host.get("Devices")
+                or host.get("SecurityOpt") != ["no-new-privileges"] or host.get("PidMode")
+                # Unapproved name resolution or environment could redirect approved hosts.
+                or any(k not in host or host[k] for k in ("ExtraHosts", "Dns", "DnsSearch", "DnsOptions", "Links"))
+                or sorted(actual.get("Env") or []) != sorted(self.image_env)
+                or host.get("NetworkMode") != self.settings["outbound"]
+                or actual.get("User") != f"{os.getuid()}:{os.getgid()}"):
+            raise FactoryError("Egress proxy container is not hardened as created by this tool.")
+        self.check_members(internal, info.get("Id"), limit)
+        return (info["Id"], state.get("StartedAt"), internal.get("Id"), outbound.get("Id"))
+
+    def check_members(self, network, proxy, limit=None):
+        """Only the proxy and this supervisor's own workers, each on this one network."""
+        name = self.settings["network"]
+        members = network.get("Containers") or {}
+        if proxy not in members:
+            raise FactoryError("Egress proxy is not attached to the worker network.")
+        # Decided from the list alone, before any inspect can fail or be repeated.
+        if self.workers is not None and set(members) - {proxy} - self.workers:
+            raise FactoryError("Unregistered container on the worker network.")
+        for cid in sorted((set(members) | (self.workers or set())) - {proxy}):
+            try:
+                info = self.inspect("container", cid, limit)
+            except FactoryError as exc:
+                raise MembersChanged("Member of the worker network cannot be inspected.") from exc
+            label = ((info.get("Config") or {}).get("Labels") or {}).get("factory.container")
+            # Operator commands run outside the supervisor and know members by label
+            # only: informative, not proof. A supervisor accepts exact IDs, no probes.
+            networks = (info.get("NetworkSettings") or {}).get("Networks") or {}
+            if info.get("Id") != cid or (self.workers is None and not label):
+                raise FactoryError("Unexpected container on the worker network.")
+            if set(networks) != {name} or PROXY_ALIAS in (networks[name].get("Aliases") or []):
+                raise FactoryError("Worker must use only the approved internal network.")
+            if (info.get("State") or {}).get("Running") is not False:
+                actual = networks[name].get("NetworkID")
+                if actual and actual != network.get("Id"):
+                    raise FactoryError("Worker uses another network of the same name.")
+                if not actual or cid not in members:
+                    raise MembersChanged("Running worker is not listed on the approved network.")
+
+    def egress_matches(self, expected, limit=None):
+        try:
+            return expected is not None and self.check_egress(limit) == expected
+        except (FactoryError, OSError, ValueError, KeyError):
+            return False
 
     def volume(self, provider):
         if provider not in ("claude", "codex"):
@@ -317,13 +475,15 @@ class DockerBackend:
         args = ["create", "--name", name, "--label", "factory.container=" + name,
                 "--pull", "never", "--interactive", "--init", "--read-only",
                 "--user", f"{os.getuid()}:{os.getgid()}", "--cap-drop", "ALL",
-                "--security-opt", "no-new-privileges", "--pids-limit", "256",
+                "--security-opt", "no-new-privileges",
+                *(seccomp_option() if provider == "codex" else []), "--pids-limit", "256",
                 "--memory", "4g", "--memory-swap", "4g", "--cpus", "2",
                 "--network", self.settings["network"], "--log-driver", "none",
                 "--no-healthcheck", "--restart", "no",
                 "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m",
                 "--workdir", "/workspace", "--env", "HOME=/home/factory",
                 "--env", "CODEX_HOME=/home/factory/.codex", "--env", "DISABLE_UPDATES=1",
+                "--env", "FACTORY_EGRESS_PROXY=" + PROXY_URL,
                 "--entrypoint", "/usr/bin/python3"]
         args += mount("bind", workspace, "/workspace")
         args += mount("bind", exchange, "/exchange")
@@ -359,6 +519,9 @@ class DockerBackend:
         args = self.create_args(directory, adapter.provider, name)
         if should_stop is not None and should_stop():
             raise FactoryError("Worker start cancelled before container creation.")
+        egress = self.check_egress(deadline)
+        if time.monotonic() >= deadline or (should_stop is not None and should_stop()):
+            raise FactoryError("Worker start cancelled before container creation.")
         launcher.atomic_json(directory / "container.json", {"name": name, "id": None, "status": "creating"})
         # From create intent onward uncertainty retains lease; never assume a
         # Docker command timeout implies the daemon did not create a container.
@@ -366,23 +529,36 @@ class DockerBackend:
             cid = self.cli.call(*args)
             if not CONTAINER_ID.fullmatch(cid):
                 raise FactoryError("Unexpected Docker create receipt.")
+            self.workers.add(cid)
             launcher.atomic_json(directory / "container.json", {"name": name, "id": cid, "status": "created"})
-            info = self.inspect_owned(cid, directory)
-            if should_stop is not None and should_stop():
-                # Container exists but has never started. Verify ownership and
+            self.inspect_owned(cid, directory)
+            def closed():
+                return time.monotonic() >= deadline or (should_stop is not None and should_stop())
+            # The check takes time, so look for a stop or deadline before and after it.
+            stopping = closed()
+            changed = not stopping and not self.egress_matches(egress, deadline)
+            stopping = stopping or closed()
+            if stopping or changed:
+                # Container exists but has never started. Verify its current state and
                 # remove exact ID before telling scheduler the launch was cancelled.
+                info = self.inspect_owned(cid, directory)
                 if info["State"]["Running"] or info["State"]["Status"] != "created":
                     raise FactoryError("Container unexpectedly active before start.")
                 self.cli.call("rm", cid)
-                launcher.atomic_json(directory / "container.json",
-                                     {"name": name, "id": cid, "status": "cancelled_before_start"})
-                return None
+                self.workers.discard(cid)
+                launcher.atomic_json(directory / "container.json", {"name": name, "id": cid, "status":
+                                     "cancelled_before_start" if stopping else "egress_changed_before_start"})
+                if stopping:
+                    return None
+                raise EgressChanged("Egress configuration changed before worker start.")
             with tempfile.TemporaryFile() as inp, (directory / "stdout.log").open("xb") as out, (directory / "stderr.log").open("xb") as err:
                 inp.write(launcher.prompt(claim, task, item).encode("utf-8"))
                 inp.seek(0)
                 process = subprocess.Popen([*self.cli.prefix, "start", "-ai", cid], env=self.cli.env,
                                            stdin=inp, stdout=out, stderr=err, start_new_session=True)
-            return DockerWorker(claim, adapter, directory, process, deadline, self, cid, baseline)
+            return DockerWorker(claim, adapter, directory, process, deadline, self, cid, baseline, egress)
+        except EgressChanged:
+            raise  # container confirmed removed; reported as rejected, not as an operator stop
         except (FactoryError, OSError, ValueError) as exc:
             raise launcher.RecoveryRequired("Docker creation/start uncertain; retain lease and inspect container receipt.") from exc
 

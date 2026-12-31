@@ -15,7 +15,8 @@ import test_factory_scheduler as fixtures
 
 SCHEDULE = {"timezone": "Asia/Tokyo", "first_night": "2026-12-29",
             "last_night": "2026-12-31", "start": "22:00", "end": "06:00"}
-DOCKER = {"image": "sha256:" + "a" * 64, "network": "factory-net", "namespace": "test"}
+DOCKER = {"image": "sha256:" + "a" * 64, "network": "factory-net", "outbound": "factory-out", "egress_hosts": ["auth.example.com", "chat.example.com"],
+          "namespace": "test"}
 ARM_NOW = datetime(2026, 12, 29, 3, tzinfo=timezone.utc)
 FIRST = datetime(2026, 12, 29, 13, 5, tzinfo=timezone.utc)
 SECOND = datetime(2026, 12, 30, 13, 5, tzinfo=timezone.utc)

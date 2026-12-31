@@ -50,34 +50,96 @@ path and possible container name for reconciliation.
 
 ## Dedicated accounts and network
 
-Provision a dedicated bridge network with approved egress restrictions before
-running; Docker network creation alone is not an allowlist. The example assumes
-the network already exists. One namespace per factory, no reuse across factories.
+Workers sit on an internal network with no route out. A separate proxy container
+is the only exit and tunnels HTTPS to exact approved hosts on port 443. The
+backend refuses to start workers if the proxy is missing or differs from the
+approved configuration. One namespace per factory, no reuse across factories.
 ```bash
-NETWORK=factory-yumewan-net
 NS=yumewan
-docker network inspect "$NETWORK"
+NETWORK="factory-$NS-in"
+OUTBOUND="factory-$NS-out"
+docker network create --internal --label "factory.namespace=$NS" \
+  -o com.docker.network.bridge.gateway_mode_ipv4=isolated "$NETWORK"
+docker network create --label "factory.namespace=$NS" "$OUTBOUND"
 for PROVIDER in claude codex; do
   docker volume create --label "factory.namespace=$NS" \
     --label "factory.provider=$PROVIDER" "factory-$NS-$PROVIDER"
 done
 ```
+Save the configuration outside the project, then start and test the proxy:
+```bash
+python3 - "$IMAGE" "$NETWORK" "$OUTBOUND" "$NS" > "$HOME/factory-docker.json" <<'PY'
+import json, sys
+value = dict(zip(("image", "network", "outbound", "namespace"), sys.argv[1:]))
+value["egress_hosts"] = ["auth.openai.com", "chatgpt.com"]
+print(json.dumps(value))
+PY
+chmod 600 "$HOME/factory-docker.json"
+python3 scripts/factory_egress.py up --docker-config "$HOME/factory-docker.json"
+python3 scripts/factory_egress.py probe --docker-config "$HOME/factory-docker.json"
+```
+`log` shows approved and refused host names, and the seconds spent on lookup and
+connection. Isolated DNS answers SERVFAIL even when healthy, so `probe` also
+requires the proxy to resolve the same names just before and after. A pass
+describes that moment only; the main evidence is that direct connections have no
+route. Run `probe` only while idle: it refuses to start beside a worker, and a
+supervisor stops its worker if it observes a probe or any unregistered container.
+This is not a lock; one that comes and goes between two checks is not noticed.
+`down` removes the proxy when no
+worker runs. To change hosts or image: `down`, edit the file, `up`, `probe`.
+Rebuilding the same tag can delete the old image, so run `down` first.
+While a worker runs, the coordinator rechecks proxy and network identity about
+every 5 seconds and before accepting a result. Each worker must stay on the
+internal network only. A change stops the worker and blocks the task
+(`egress_changed`); a change found before start is reported as `launch_rejected`. This detects changes; it cannot prevent them.
+The proxy does not restart after a reboot; run `down` and `up` again.
+The two hosts above were enough for Codex login and one small task. Refused
+ab.chatgpt.com (telemetry) and *.oaiusercontent.com (purpose unknown) were not
+needed. Add a host only after a refusal in `log` and operator review. Claude hosts are not
+yet determined.
+
+### Nested Codex sandbox and seccomp
+
+Docker's default seccomp profile blocks the user namespace that Codex's own
+sandbox needs. Workers use [seccomp.json](../../docker/factory/seccomp.json):
+Docker v29.5.3's default (moby, Apache-2.0) plus clone/unshare only with
+CLONE_NEWUSER, and mount, umount2 and pivot_root. The process still has no
+capabilities, so mounts work only inside such a namespace. This exposes more
+kernel surface to worker code than the default; it is an operator-approved
+trade-off. The file hash is pinned; a changed file stops the worker. Recheck
+the base profile when upgrading Docker. Never use seccomp=unconfined.
+
+Only Codex workers get this profile; Claude workers keep Docker's default.
+
+`probe` runs Python under `codex sandbox` with the worker's permission profile and
+a fake credential. After a control run without the sandbox, it confirms that such
+a command can write the workspace, but not /exchange or the login volume, cannot
+read the login and has no network. It does not exercise apply_patch, MCP or other
+tools of a real `codex exec`. ChatGPT connectors are disabled by `--disable apps`,
+and a tracked .codex/config.toml is refused. The Codex process itself still reads
+its login and uses the proxy.
+
+Limits: the proxy does not decrypt TLS. It restricts destinations, not data sent
+to an approved host, and cannot detect domain fronting behind one.
+
 Only labelled local volumes without driver options are accepted (no host bind
 backing). One active worker per provider volume; Claude and Codex can run in
 parallel. Do not log in while a worker owns that volume.
 
 Perform interactive subscription login yourself; never copy host auth or API
 keys. Preserve actual approved permission posture in account settings. Use the
-same image/UID/network/volume for login as workers (no project mount):
+same image/UID/network/proxy/volume for login as workers (no project mount):
 
 ```bash
 docker run --rm -it --pull never --network "$NETWORK" \
+  --env HTTPS_PROXY=http://factory-egress:3128 \
   --user "$(id -u):$(id -g)" --read-only --cap-drop ALL \
   --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=512m \
   --mount "type=volume,source=factory-$NS-codex,target=/home/factory" \
   --entrypoint codex "$IMAGE" login --device-auth
 
 docker run --rm -it --pull never --network "$NETWORK" \
+  --env HTTPS_PROXY=http://factory-egress:3128 \
   --user "$(id -u):$(id -g)" --read-only --cap-drop ALL \
   --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=512m \
   --mount "type=volume,source=factory-$NS-claude,target=/home/factory" \
@@ -93,14 +155,9 @@ no API fallback.
 ## Launch
 
 Initialize scheduler and approved plan per [worktrees.md](worktrees.md) and
-[launcher.md](launcher.md). Set ROOT to actual private scheduler root, save
-Docker configuration outside project:
+[launcher.md](launcher.md). Set ROOT to actual private scheduler root and use
+the Docker configuration saved above:
 ```bash
-python3 - "$IMAGE" "$NETWORK" "$NS" > "$HOME/factory-docker.json" <<'PY'
-import json, sys
-print(json.dumps(dict(zip(("image", "network", "namespace"), sys.argv[1:]))))
-PY
-chmod 600 "$HOME/factory-docker.json"
 python3 scripts/factory_launcher.py --root "$ROOT" run \
   --plan /absolute/approved-launch.json \
   --docker-config "$HOME/factory-docker.json" \
@@ -108,15 +165,15 @@ python3 scripts/factory_launcher.py --root "$ROOT" run \
 ```
 Status/stop commands unchanged. Each container uses immutable image ID, no
 pull, non-root UID/GID, readonly root, drop all capabilities, no-new-privileges,
-default Docker seccomp, init, no restart, 2 CPUs, 4 GiB RAM, 256 process limit
+Docker's default seccomp (Codex: the profile above), init, no restart, 2 CPUs, 4 GiB RAM, 256 process limit
 and 512 MiB /tmp. Host scratch bind is NOT disk-quota enforced: 1 GiB and 30,000
 entries checked at export/import; arrange disk quotas or disposable storage for
-stronger limits. Existing root .claude/.codex/.orchestrator/.github and
+stronger limits. Existing root .agents/.claude/.codex/.orchestrator/.github and
 AGENTS.md/CLAUDE.md are readonly overlays; other scope changes are rejected on
 import, not prevented inside scratch.
 
 Only clean tracked regular files are exported; secret-like paths, symlinks,
-submodules and hardlinks rejected (including .env.example). Independently
+submodules and hardlinks rejected (including .env.example and project .mcp.json at any depth). Independently
 review secret content before approval; this is not a content scanner.
 Git metadata is not copied, so Git-dependent hooks/builds must tolerate snapshot
 or stop. Codex skip-git-repo-check applies only to snapshot. Project-specific
@@ -146,9 +203,14 @@ project with real logged-in worker for each provider. Verify actual billing,
 permission denial, Git diff, stop, resume and unchanged main. Finally run one
 Claude and one Codex worker concurrently. Only then enable nightly scheduling.
 
-Developer environment has no Docker CLI/daemon and no user WSL access:
-image build, smoke, CLI login, nested sandbox, volume permissions, egress and
-real parallel Docker execution remain unverified. Automated tests use real
+WSL2 acceptance on 2026-12-30 covered a dedicated image, offline smoke,
+new empty Codex volume permissions, unauthenticated worker refusal, and
+stopping a running sleep container. The image creates CODEX_HOME with mode
+0700 for initial volume population. Existing populated volumes are not
+modified by a rebuild. Check ownership separately before login.
+On 2026-12-31 one real Codex worker passed stop, resume, scoped import and
+unchanged main (see [phase12.md](phase12.md)). Claude workers and parallel
+provider operation remain pending. Automated tests use real
 local Git repositories and fake Docker transport, no accounts/network.
 
 References: [Docker run flags](https://docs.docker.com/reference/cli/docker/container/run/),

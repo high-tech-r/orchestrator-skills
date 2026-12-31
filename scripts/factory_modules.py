@@ -57,9 +57,11 @@ CATALOG = {
     },
     "docker_backend": {
         "phase": 4, "requires": ["worker_launcher"],
-        "commands": {"docker-smoke": "scripts/factory_docker_smoke.py"},
+        "commands": {"docker-smoke": "scripts/factory_docker_smoke.py", "docker-egress": "scripts/factory_egress.py"},
         "files": ["scripts/factory_docker.py", "scripts/factory_docker_smoke.py", "scripts/factory_container_worker.py",
-                  "docker/factory/Dockerfile", "docker/factory/Dockerfile.dockerignore", "docs/factory/docker.md"],
+                  "scripts/factory_egress.py", "scripts/factory_egress_proxy.py",
+                  "docker/factory/Dockerfile", "docker/factory/Dockerfile.dockerignore",
+                  "docker/factory/seccomp.json", "docs/factory/docker.md"],
         "description": "Disposable tracked-file snapshots and optional Docker worker backend.",
         "requirements": ["Docker Linux daemon", "restricted egress", "live smoke and provider acceptance"],
     },

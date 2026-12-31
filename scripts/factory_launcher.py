@@ -189,7 +189,8 @@ class Adapter:
         if not self.executable:
             raise FactoryError("Worker executable missing.")
         if self.provider == "codex":
-            return [self.executable, "-a", "never", "exec", "--sandbox", "workspace-write",
+            # Codex 0.180.0 reported "approval: on-request" when given the global -a flag.
+            return [self.executable, "exec", "-c", 'approval_policy="never"', "--sandbox", "workspace-write",
                     "--ephemeral", "--ignore-user-config", "-c", 'forced_login_method="chatgpt"',
                     "-c", 'model_provider="openai"', "-c", 'web_search="disabled"',
                     "-c", "sandbox_workspace_write.network_access=false",
