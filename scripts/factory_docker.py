@@ -248,7 +248,7 @@ def apply_snapshot(source, target, before, scopes, after=None, interrupted=lambd
             try:
                 record("cancelled")
             except OSError:
-                unrecorded = " The journal could not be updated and still says started."
+                unrecorded = " The journal could not be updated and may still say started."
             raise ImportRefused("Interrupted before import; host worktree unchanged." + unrecorded, reason)
         try:
             for name in changed:
