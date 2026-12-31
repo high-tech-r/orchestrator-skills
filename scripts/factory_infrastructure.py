@@ -144,7 +144,7 @@ def verify_source(repo, root, value):
         if total>MAX_SOURCE_BYTES or len(tracked)>=MAX_SOURCE_FILES: raise FactoryError("IaC source exceeds bound.")
         # Git status alone may hide assume-unchanged/skip-worktree entries.
         body=path.read_bytes()
-        if hashlib.sha1(b"blob "+str(len(body)).encode()+b"\0"+body).hexdigest().encode()!=blob:
+        if body != wt.git(repo,"cat-file","blob",blob.decode("ascii")):
             raise FactoryError("IaC bytes differ from exact committed blob.")
         tracked[rel]=digest(body)
     if not tracked: raise FactoryError("Empty tracked IaC directory.")
