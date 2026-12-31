@@ -17,6 +17,7 @@ import tempfile
 import time
 
 import factory_egress_proxy as egress_proxy
+import factory_honesty as honesty
 import factory_launcher as launcher
 import factory_scheduler as scheduler
 import factory_worktree as wt
@@ -161,13 +162,10 @@ def changes(before, after, scopes):
     return changed
 
 
-def apply_snapshot(source, target, before, scopes):
-    """Validate complete snapshot diff before touching real Git worktree."""
-    after = scan(source)
-    changed = changes(before, after, scopes)
+def verify_destination(target, before, after, changed):
+    """The host worktree must still be what the worker started from."""
     if not wt.clean(target):
         raise FactoryError("Host worktree changed during Docker execution.")
-    # Verify destinations and original hashes before making any changes.
     for name in changed:
         dest = target / name
         if dest.resolve() != dest:
@@ -184,23 +182,91 @@ def apply_snapshot(source, target, before, scopes):
                 break
             if parent.exists() and not parent.is_dir():
                 raise FactoryError("Host destination parent is not a directory.")
-    for name in changed:
-        dest = target / name
-        if name not in after:
-            dest.unlink()
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".factory-import-", delete=False) as f:
-            tmp = Path(f.name)
+
+
+def copy_exact(source, dest, expected):
+    """Copy a file and prove that the copy is the content that was scanned."""
+    regular(source)
+    shutil.copyfile(source, dest, follow_symlinks=False)
+    dest.chmod(0o755 if expected[1] else 0o644)
+    if digest(dest, regular(dest)) != expected:
+        raise FactoryError("Worker result changed after it was scanned.")
+
+
+def stage_changes(source, target, before, after, changed, folder):
+    """Freeze both versions of every changed file; the check and the import use only these."""
+    verify_destination(target, before, after, changed)
+    for part, origin, versions in (("before", target, before), ("after", source, after)):
+        (folder / part).mkdir(mode=0o700, parents=True)
+        for name in changed:
+            if name in versions:
+                dest = folder / part / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                copy_exact(origin / name, dest, versions[name])
+
+
+class ImportRefused(FactoryError):
+    """The import did not happen, or did not finish; `outcome` is the reason shown to the operator."""
+
+    def __init__(self, message, outcome):
+        super().__init__(message)
+        self.outcome = outcome
+
+
+def apply_snapshot(source, target, before, scopes, after=None, interrupted=lambda: None, journal=None):
+    """Prepare every file outside the worktree, verify again, then replace.
+
+    `after` names the already checked content; without it the source is scanned.
+    `interrupted` returns a reason to give up. It is not consulted once replacing
+    has begun: a partial import is recorded in `journal`, never submitted.
+    Host writers that do not cooperate can still act between two replacements.
+    """
+    after = scan(source) if after is None else after
+    changed = changes(before, after, scopes)
+    verify_destination(target, before, after, changed)
+    # Next to the worktree: same filesystem, but not part of its git status.
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".factory-import-") as staging:
+        prepared = {}
+        for number, name in enumerate(changed):
+            if name in after:
+                prepared[name] = Path(staging, str(number))
+                copy_exact(source / name, prepared[name], after[name])
+                with prepared[name].open("rb") as f:
+                    os.fsync(f.fileno())
+        verify_destination(target, before, after, changed)
+        done = []
+
+        def record(status):
+            if journal is not None:
+                launcher.atomic_json(journal, {"status": status, "files": changed, "done": done})
+
+        record("started")
+        # After the synchronous write above, so that nothing slow separates this from replacing.
+        reason = interrupted()
+        if reason is not None:
+            unrecorded = ""
             try:
-                with (source / name).open("rb") as inp:
-                    shutil.copyfileobj(inp, f)
-                f.flush()
-                os.fsync(f.fileno())
-                tmp.chmod(0o755 if after[name][1] else 0o644)
-                os.replace(tmp, dest)
-            finally:
-                tmp.unlink(missing_ok=True)
+                record("cancelled")
+            except OSError:
+                unrecorded = " The journal could not be updated and still says started."
+            raise ImportRefused("Interrupted before import; host worktree unchanged." + unrecorded, reason)
+        try:
+            for name in changed:
+                if name in after:
+                    (target / name).parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(prepared[name], target / name)
+                else:
+                    (target / name).unlink()
+                done.append(name)
+            record("complete")
+        except OSError as exc:
+            unrecorded = ""
+            try:
+                record("incomplete")
+            except OSError:
+                unrecorded = " The journal could not be updated and may still say started."
+            raise ImportRefused("Import did not finish; compare every file with the frozen copies." + unrecorded,
+                                "import_incomplete") from exc
     return changed
 
 
@@ -286,8 +352,12 @@ class DockerWorker(launcher.Worker):
         self.baseline = baseline
         self.removed = False
         self.exit_code = None
+        self.after = None
+        self.check = None
 
     def terminate(self):
+        if self.check is not None:
+            self.check.stop()
         if self.removed:
             return
         try:
@@ -309,6 +379,12 @@ class DockerWorker(launcher.Worker):
             raise launcher.RecoveryRequired("Docker container state uncertain; retain lease and inspect private receipt.") from exc
 
     def poll(self, folder, batch_deadline):
+        if self.check is not None:
+            result = self.check.poll()
+            # The container is gone; its own time limit no longer applies, the batch limit does.
+            if launcher.stopped(folder, self.claim["id"]):
+                return "stopped"
+            return "timed_out" if time.monotonic() >= batch_deadline else result
         result = super().poll(folder, batch_deadline)
         # Docker client can exit independently of its container. Actual
         # container exit is rechecked before collecting a successful result.
@@ -562,11 +638,29 @@ class DockerBackend:
         except (FactoryError, OSError, ValueError) as exc:
             raise launcher.RecoveryRequired("Docker creation/start uncertain; retain lease and inspect container receipt.") from exc
 
-    def collect(self, worker, root, state):
+    def begin_check(self, worker, scopes):
+        """Freeze the finished result and start checking it; poll() reports the outcome."""
+        if not worker.removed or worker.exit_code != 0:
+            raise FactoryError("Docker worker did not exit successfully and terminate.")
+        workspace, host = worker.directory / "workspace", Path(worker.claim["worktree"])
+        after = scan(workspace)
+        changed = changes(worker.baseline, after, scopes)
+        folder = worker.directory / "import"
+        stage_changes(workspace, host, worker.baseline, after, changed, folder)
+        worker.after = after
+        worker.check = honesty.Check(folder / "after", folder / "before", [n for n in changed if n in after], worker.directory)
+
+    def collect(self, worker, root, state, interrupted):
         if not worker.removed or worker.exit_code != 0:
             raise FactoryError("Docker worker did not exit successfully and terminate.")
         task, record = scheduler.running_record(state, worker.claim["id"], worker.claim["lease"])
         if wt.verify_checkout(Path(state["repo"]), root, task["id"], task["base"]) != record["head"]:
             raise FactoryError("Host checkpoint changed during Docker execution.")
-        apply_snapshot(worker.directory / "workspace", Path(worker.claim["worktree"]),
-                       worker.baseline, task["paths"])
+        if worker.check is None or worker.check.poll() != "checked":
+            raise honesty.HonestyRejected("Result was not checked.", honesty.UNAVAILABLE)
+        # The workspace must still be what was checked; the import reads the frozen copy.
+        if scan(worker.directory / "workspace") != worker.after:
+            raise FactoryError("Worker result changed after it was checked.")
+        apply_snapshot(worker.directory / "import" / "after", Path(worker.claim["worktree"]),
+                       worker.baseline, task["paths"], worker.after, interrupted, worker.directory / "import.json")
+        return worker.check.note()

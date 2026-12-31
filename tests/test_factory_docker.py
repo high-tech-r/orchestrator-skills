@@ -2,8 +2,10 @@
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -837,14 +839,333 @@ class DockerTests(unittest.TestCase):
         folder.mkdir()
         before = docker.export_snapshot(Path(claim["worktree"]), folder / "workspace")
         (folder / "workspace/src/a.txt").write_text("from isolated snapshot")
-        worker = Mock(directory=folder, baseline=before, claim=claim, removed=True, exit_code=0)
+        worker = Mock(directory=folder, baseline=before, claim=claim, removed=True, exit_code=0, check=None)
         backend = self.backend()
+        backend.begin_check(worker, ["src"])
+        self.assertEqual(self.finish(worker.check), "checked")
         with scheduler.locked(self.root) as state:
-            backend.collect(worker, self.root, state)
+            backend.collect(worker, self.root, state, lambda: None)
             launcher.checkpoint(self.root, state, claim, "independent review pending")
         self.assertEqual(self.report()["F-001"]["status"], "submitted")
         self.assertEqual((self.repo / "src/a.txt").read_text(), "base\n")
         self.assertEqual(self.git(self.repo, "rev-parse", "main"), self.base)
+
+
+    def collect_files(self, files, base=None, tamper=None, interrupted=lambda: None):
+        """Import one finished worker's files; return the outcome and the host worktree."""
+        for name, text in (base or {}).items():
+            (self.repo / name).write_text(text)
+        if base:
+            self.git(self.repo, "add", "-A")
+            self.git(self.repo, "commit", "-m", "existing code")
+            self.base = self.git(self.repo, "rev-parse", "HEAD")
+        self.initialize(self.task("F-001", ("src",)))
+        claim = self.claim()
+        folder = self.home / "run"
+        folder.mkdir()
+        before = docker.export_snapshot(Path(claim["worktree"]), folder / "workspace")
+        for name, data in files.items():
+            path = folder / "workspace" / name
+            path.unlink() if data is None else path.write_bytes(data if isinstance(data, bytes) else data.encode())
+        worker = Mock(directory=folder, baseline=before, claim=claim, removed=True, exit_code=0, check=None)
+        host = Path(claim["worktree"])
+        backend = self.backend()
+        try:
+            if tamper == "host":
+                (host / "src/a.txt").write_text("edited on the host")
+            backend.begin_check(worker, ["src"])
+            outcome = self.finish(worker.check)
+            if outcome == "checked":
+                if callable(tamper):
+                    tamper(folder)
+                with scheduler.locked(self.root) as state:
+                    outcome = backend.collect(worker, self.root, state, interrupted)
+        except wt.FactoryError as exc:
+            outcome = getattr(exc, "outcome", str(exc))
+        if "Swallowed-error check" not in outcome and tamper not in ("host", "during"):
+            self.assertTrue(wt.clean(host))  # nothing imported
+        return outcome, host, folder
+
+    def finish(self, check):
+        end = time.monotonic() + 20
+        while (result := check.poll()) is None and time.monotonic() < end:
+            time.sleep(0.02)
+        return result
+
+    def problems(self, folder):
+        return json.loads((folder / "honesty-output.json").read_text())["problems"]
+
+    SWALLOW = "try:\n    work()\nexcept ValueError:\n    pass\n"
+
+    def test_added_swallowed_error_blocks_import(self):
+        outcome, _, folder = self.collect_files({"src/new.py": "import os\n" + self.SWALLOW, "src/x.ts": "try { a() } catch (e) {}\n"})
+        self.assertEqual(outcome, "honesty_review_required")
+        self.assertEqual([(p["file"], p["line"]) for p in self.problems(folder)], [("src/new.py", 4), ("src/x.ts", 1)])
+
+    def test_existing_problem_does_not_block_but_a_second_one_does(self):
+        outcome, host, _ = self.collect_files({"src/old.py": "x = 1\n" + self.SWALLOW, "src/gone.py": None, "src/page.md": "text"},
+                                              base={"src/old.py": self.SWALLOW, "src/gone.py": self.SWALLOW})
+        self.assertIn("1 source files passed, 1 changed files not covered", outcome)
+        self.assertTrue((host / "src/old.py").read_text().startswith("x = 1"))
+        self.assertFalse((host / "src/gone.py").exists())
+
+    def test_duplicate_of_existing_problem_blocks(self):
+        outcome, _, _ = self.collect_files({"src/old.py": self.SWALLOW * 2}, base={"src/old.py": self.SWALLOW})
+        self.assertEqual(outcome, "honesty_review_required")
+
+    def test_import_uses_exactly_the_checked_content(self):
+        def replace(folder): (folder / "workspace/src/a.txt").write_text("after the check")
+        def add(folder): (folder / "workspace/src/late.py").write_text(self.SWALLOW)
+        def staged(folder): (folder / "import/after/src/a.txt").write_text("after the check")
+        def staged_last(folder): (folder / "import/after/src/z.txt").write_text("after the check")
+        def mode(folder): (folder / "workspace/src/a.txt").chmod(0o755)
+        for name, tamper in {"replace": replace, "add": add, "staged": staged, "staged last": staged_last, "mode": mode, "host": "host"}.items():
+            with self.subTest(name=name):
+                self.setUp()
+                outcome, host, _ = self.collect_files({"src/a.txt": "good", "src/z.txt": "good"}, tamper=tamper)
+                self.assertRegex(outcome, "changed after it was|Host worktree changed")
+                self.assertFalse((host / "src/z.txt").exists())
+                self.assertEqual(list(host.rglob(".factory-import-*")), [])
+
+    def test_host_change_while_preparing_is_never_overwritten(self):
+        real = docker.copy_exact
+        for name, text in (("src/old.txt", "newer"), ("src/gone.txt", "newer"), ("src/new.txt", "someone else's")):
+            with self.subTest(name=name):
+                self.setUp()
+                def copy(source, dest, expected):
+                    real(source, dest, expected)
+                    if ".factory-import-" in str(dest) and Path(source).name == "z.txt":  # last file prepared
+                        host = wt.worktree_path(self.root, "F-001")
+                        (host / name).write_text(text)
+                with patch.object(docker, "copy_exact", copy):
+                    outcome, host, folder = self.collect_files(
+                        {"src/old.txt": "w", "src/gone.txt": None, "src/new.txt": "w", "src/z.txt": "w"},
+                        base={"src/old.txt": "o", "src/gone.txt": "o"}, tamper="during")
+                self.assertRegex(outcome, "Host worktree changed")
+                self.assertEqual((host / name).read_text(), text)
+                self.assertFalse((host / "src/z.txt").exists())
+                self.assertFalse((folder / "import.json").exists())
+                self.assertEqual(list(host.parent.glob(".factory-import-*")), [])
+
+    def test_interruption_before_first_replacement(self):
+        """Also when it arrives while the start of the import is being recorded."""
+        real = launcher.atomic_json
+        for reason in ("stopped", "timed_out"):
+            for late in (False, True):
+                with self.subTest(reason=reason, late=late):
+                    self.setUp()
+                    state = [] if late else [reason]
+                    def write(path, value):
+                        real(path, value)
+                        if value.get("status") == "started":
+                            state.append(reason)
+                    with patch.object(docker.launcher, "atomic_json", write):
+                        outcome, host, folder = self.collect_files({"src/a.txt": "w"}, interrupted=lambda: state[0] if state else None)
+                    self.assertEqual((outcome, (host / "src/a.txt").read_text()), (reason, "base\n"))
+                    self.assertEqual(json.loads((folder / "import.json").read_text())["status"], "cancelled")
+
+    def test_unrecorded_cancellation_keeps_its_reason(self):
+        real = launcher.atomic_json
+        def write(path, value):
+            if value.get("status") == "cancelled":
+                raise OSError("disk")
+            real(path, value)
+        with patch.object(docker.launcher, "atomic_json", write):
+            outcome, host, _ = self.collect_files({"src/a.txt": "w"}, interrupted=lambda: "stopped")
+        self.assertEqual((outcome, (host / "src/a.txt").read_text()), ("stopped", "base\n"))
+
+    def test_partial_or_unrecorded_import_is_never_a_plain_rejection(self):
+        real_replace, real_write = os.replace, launcher.atomic_json
+        # second replacement fails?, records that fail, status and done list left on disk
+        for fail, broken, status, done in ((True, (), "incomplete", ["src/a.txt"]), (True, ("incomplete",), "started", []),
+                                           (False, ("complete",), "incomplete", ["src/a.txt", "src/z.txt"]),
+                                           (False, ("complete", "incomplete"), "started", [])):
+            with self.subTest(fail=fail, broken=broken):
+                self.setUp()
+                calls = []
+                def replace(source, dest):
+                    if ".factory-import-" in str(source):
+                        calls.append(dest)
+                        if fail and len(calls) == 2:
+                            raise OSError("disk")
+                    real_replace(source, dest)
+                def write(path, value):
+                    if value.get("status") in broken:
+                        raise OSError("disk")
+                    real_write(path, value)
+                with patch.object(docker.os, "replace", replace), patch.object(docker.launcher, "atomic_json", write):
+                    outcome, host, folder = self.collect_files({"src/a.txt": "w", "src/z.txt": "w"}, tamper="during")
+                self.assertEqual(outcome, "import_incomplete")
+                self.assertEqual(json.loads((folder / "import.json").read_text()),
+                                 {"status": status, "files": ["src/a.txt", "src/z.txt"], "done": done})
+                self.assertEqual(((host / "src/a.txt").read_text(), (host / "src/z.txt").exists()), ("w", not fail))
+
+    def test_check_process_ends_itself_on_time(self):
+        (self.home / "a.ts").write_text("catch " * 300000)
+        done = subprocess.run([sys.executable, "-B", docker.honesty.__file__, str(self.home), str(self.root), "0.5"],
+                              input=b'["a.ts"]', capture_output=True, timeout=20)
+        self.assertEqual((done.returncode, done.stdout), (-signal.SIGALRM, b""))
+
+    def test_collect_without_completed_check_is_refused(self):
+        self.initialize(self.task("F-001"))
+        claim = self.claim()
+        for check in (None, Mock(poll=Mock(return_value=None)), Mock(poll=Mock(return_value="honesty_review_required"))):
+            worker = Mock(directory=self.home, claim=claim, removed=True, exit_code=0, check=check)
+            with scheduler.locked(self.root) as state, self.assertRaisesRegex(wt.FactoryError, "not checked"):
+                self.backend().collect(worker, self.root, state, lambda: None)
+
+    def test_incomplete_honesty_check_is_not_a_pass(self):
+        outcome, _, _ = self.collect_files({"src/bad.py": b"x = '\xff'\n"})
+        self.assertEqual(outcome, "honesty_check_unavailable")
+        honesty = docker.honesty
+        names = ["a.py", "b.md"]
+        good = {"checked": ["a.py"], "not_covered": ["b.md"], "problems": [], "truncated": False}
+        problem = {"file": "a.py", "line": 1, "problem": "x"}
+        self.assertEqual(honesty.validate(dict(good), names), good)
+        honesty.validate({**good, "problems": [problem]}, names)
+        for change in ({"checked": []}, {"checked": None}, {"checked": ["a.py", "a.py"]}, {"checked": ["a.py", "b.md"], "not_covered": []},
+                       {"not_covered": []}, {"checked": [], "not_covered": ["a.py", "b.md"]}, {"problems": None}, {"problems": [1]},
+                       {"problems": [{**problem, "file": "other.py"}]}, {"problems": [{**problem, "line": "1"}]}, {"truncated": 1},
+                       {"truncated": True}, {"extra": 1}, {"problems": [problem] * (honesty.MAX_PROBLEMS + 1)}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                honesty.validate({**good, **change}, names)
+        for report in (None, [], {}):
+            with self.assertRaises(ValueError):
+                honesty.validate(report, names)
+        with self.assertRaises(OSError):
+            honesty.load_detector(self.home / "missing.py")
+
+    def run_check(self, files, script=None):
+        folder = Path(tempfile.mkdtemp(dir=self.home))
+        (folder / "after").mkdir()
+        for name, text in files.items():
+            (folder / "after" / name).write_text(text)
+        honesty = docker.honesty
+        if script is None:
+            return honesty.Check(folder / "after", folder / "before", files, folder)
+        (folder / "fake.py").write_text(script)
+        with patch.object(honesty, "__file__", str(folder / "fake.py")):
+            return honesty.Check(folder / "after", folder / "before", files, folder)
+
+    def test_check_process_failures_and_limits(self):
+        honesty = docker.honesty
+        ok = json.dumps({"checked": ["a.py"], "not_covered": [], "problems": [], "truncated": False})
+        for script, expected in ((f"print({ok!r})", "checked"), (f"print({ok!r}); raise SystemExit(1)", honesty.UNAVAILABLE), ("", honesty.UNAVAILABLE),
+                                 ("print('{}')", honesty.UNAVAILABLE), ("print('[' * 200000)", honesty.UNAVAILABLE)):
+            with self.subTest(script=script[:40]):
+                self.assertEqual(self.finish(self.run_check({"a.py": "x = 1\n"}, script)), expected)
+        with patch.object(honesty, "MAX_REPORT", 10):
+            self.assertEqual(self.finish(self.run_check({"a.py": "x = 1\n"}, f"print({ok!r})")), honesty.UNAVAILABLE)
+        with patch.object(honesty, "TIMEOUT", 0.2):
+            slow = self.run_check({"a.py": "x = 1\n"}, "import time; time.sleep(30)")
+            self.assertIsNone(slow.poll())
+            self.assertEqual(self.finish(slow), honesty.UNAVAILABLE)
+            self.assertIsNotNone(slow.process.returncode)
+        with patch.object(honesty.subprocess, "Popen", side_effect=OSError()), self.assertRaises(honesty.HonestyRejected) as caught:
+            self.run_check({"a.py": "x = 1\n"})
+        self.assertEqual(caught.exception.outcome, honesty.UNAVAILABLE)
+        many = self.run_check({"a.py": self.SWALLOW * (honesty.MAX_PROBLEMS + 5)})
+        self.assertEqual(self.finish(many), honesty.REVIEW)
+        self.assertEqual((len(many.report["problems"]), many.report["truncated"]), (honesty.MAX_PROBLEMS, True))
+        self.assertEqual(self.finish(self.run_check({"a.py": "#" * (honesty.MAX_SOURCE + 1)})), honesty.UNAVAILABLE)
+        empty = self.run_check({"a.md": "x"})
+        self.assertEqual(self.finish(empty), "checked")
+        self.assertIn("no source file to check", empty.note())
+
+    def test_stop_and_deadline_win_over_running_and_finished_check(self):
+        for state in (None, "checked"):
+            check = Mock(poll=Mock(return_value=state))
+            worker = docker.DockerWorker({"id": "F-001"}, None, self.home, Mock(), 0, None, W, {}, None)
+            worker.check, worker.removed = check, True
+            with patch.object(launcher, "stopped", return_value=False):
+                self.assertEqual(worker.poll(self.home, time.monotonic() + 60), state)
+                self.assertEqual(worker.poll(self.home, time.monotonic() - 1), "timed_out")
+            with patch.object(launcher, "stopped", return_value=True):
+                self.assertEqual(worker.poll(self.home, time.monotonic() + 60), "stopped")
+            worker.terminate()
+            check.stop.assert_called_once()
+
+    def test_dart_and_ruby_are_really_checked(self):
+        honesty = docker.honesty
+        detector = honesty.load_detector()
+        silent = {"a.dart": ["try { f(); } catch (e) {}", "try { f(); } on FormatException {}", "try { f(); } on A catch (e, s) { return null; }",
+                             "f().catchError((e) {});", "try { f(); } catch (e) { return/*why*/null; }", "try { f(); } on/*why*/A {}", "x = r'\\'; try { f(); } catch (e) {}", "f().catchError((_) => null);", "try {\n f();\n} on io.IOException {\n  // ignore\n}"],
+                  "a.ts": ["try { a() } catch (e) { /* later */ }", "try { a() } catch {\n // no idea\n}", "h = 'Bearer null'", "a('//x'); try { b() } catch (e) {}"],
+                  "a.rb": ["begin\n  f\nrescue\nend", "begin\n  f\nrescue Foo => e\n  nil\nend", "x = f rescue nil", "begin; f; rescue; nil; end", "begin\n  f\nrescue Foo then nil\nend", "def a\n  f\nrescue A, B\n  # nothing\n  return nil\nend"]}
+        handled = {"a.dart": ["extension Foo on Bar {}", "print('catch (e) {}');", "print(\"\"\"\ntry { } catch (e) {}\n\"\"\");", "mixin A on B {}", "try { f(); } catch (e) { rethrow; }", "try { f(); } on A { log.warning('x'); }",
+                              "try { f(); } on A catch (e) { state = Failed(e); }", "f().catchError((e) { debugPrint('$e'); throw e; });"],
+                   "a.ts": ["try { a() } catch (e) {\n // tell the caller\n logger.error(e)\n}", "try { a() } catch (e) { /* x */ throw e }", "// never send Bearer null", "if (t != null) h['Authorization'] = `Bearer ${t}`",
+                            "try { a() } catch (e) {\n // gone\n if (e instanceof Gone) return LATER\n throw e\n}", "u = 'https://a.b/*'; try { a() } catch (e) { throw e }"],
+                   "a.rb": ["begin\n  f\nrescue Foo => e\n  Rails.logger.error(e)\n  nil\nend", "begin\n  f\nrescue\n  raise Bad\nend", "# rescue nil\nx = 1", 'puts "x rescue nil"', "begin\n  f\nrescue Foo => e; raise\nend", "begin; f; rescue => e; log(e); nil; end",
+                            "begin\n  f\nrescue Foo\n  render :failed\nend"]}
+        for expected, group in ((1, silent), (0, handled)):
+            for name, sources in group.items():
+                for source in sources:
+                    path = self.home / name
+                    path.write_text(source + "\n")
+                    with self.subTest(source=source):
+                        self.assertEqual(len(honesty.findings(detector, path)), expected)
+        for name, count in (("src/client.ts", 1), ("test/client.ts", 0), ("src/client.test.ts", 0), ("src/latest/client.ts", 1)):
+            path = self.home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("h = 'Bearer null'\n")
+            self.assertEqual(len(honesty.examine(self.home, self.root, [name], detector)["problems"]), count, name)
+        for name in ("main.go", "view.erb", "run.sh"):
+            (self.home / name).write_text("if err != nil {}")
+            self.assertEqual(honesty.examine(self.home, self.root, [name], detector)["not_covered"], [name])
+
+    def test_launcher_reports_honesty_outcome_and_note(self):
+        rejected = docker.honesty.HonestyRejected("x", "honesty_review_required")
+        cases = (  # poll results, begin_check error, collect error, expected task result
+            (["exited", None, None, "checked"], None, None, "submitted"),
+            (["exited", "honesty_review_required"], None, None, "honesty_review_required"),
+            (["exited", None, "stopped"], None, None, "stopped"),
+            (["exited", "timed_out"], None, None, "timed_out"),
+            (["exited"], rejected, None, "honesty_review_required"),
+            (["exited"], wt.FactoryError("x"), None, "checkpoint_or_result_rejected"),
+            (["exited", "checked"], None, wt.FactoryError("x"), "checkpoint_or_result_rejected"),
+            (["exited", "checked"], None, "stop", "stopped"),
+            (["exited", "checked"], None, "deadline", "timed_out"))
+        for polls, begin_error, collect_error, expected in cases:
+            with self.subTest(polls=polls, expected=expected):
+                self.setUp()
+                self.initialize(self.task("F-001"))
+                task = scheduler.read_json(self.root / "state.json")["manifest"]["tasks"][0]
+                item = {**{k: task[k] for k in ("base", "provider", "paths", "gate1_evidence")}, "resume_evidence": None, "instruction": "test"}
+                plan = {"batch_seconds": 30, "worker_seconds": 20, "max_starts": 1, "max_pending_reviews": 1, "tasks": {"F-001": item}}
+                folder = self.home / "launch"
+                folder.mkdir()
+                backend = Mock()
+                def poll(*args, results=iter(polls)):
+                    with scheduler.locked(self.root):  # never polled while the state lock is held
+                        return next(results)
+                def collect(worker, root, state, interrupted):
+                    self.assertIsNone(interrupted())
+                    if collect_error == "stop":  # requested while collect() was already running
+                        (folder / "stop").touch()
+                    elif collect_error == "deadline":
+                        plan_end = patch.object(launcher.time, "monotonic", return_value=time.monotonic() + 1000)
+                        with plan_end:
+                            raise docker.ImportRefused("x", interrupted())
+                    elif collect_error:
+                        raise collect_error
+                    if (reason := interrupted()) is not None:
+                        raise docker.ImportRefused("x", reason)
+                    (Path(worker.claim["worktree"]) / "src/a.txt").write_text("done")
+                    return "coverage note"
+                def start(claim, *args, **kwargs):
+                    worker = Mock(claim=claim, directory=folder)
+                    worker.poll.side_effect = poll
+                    worker.adapter.result.return_value = {"status": "ready", "detail": "x"}
+                    return worker
+                backend.collect.side_effect, backend.start.side_effect, backend.begin_check.side_effect = collect, start, begin_error
+                with patch("builtins.print"), patch.object(launcher, "POLL", 0.01):
+                    report = launcher.supervise(self.root, plan, folder, backend=backend)
+                self.assertEqual(report["tasks"]["F-001"], expected)
+                self.assertEqual(backend.collect.call_count, polls[-1] == "checked")
+                record = json.dumps(scheduler.read_json(self.root / "state.json"))
+                self.assertEqual("coverage note" in record, expected == "submitted")
+                self.assertIn(expected, record)
 
 
 if __name__ == "__main__":

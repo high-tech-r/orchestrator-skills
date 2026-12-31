@@ -319,6 +319,11 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
             os.close(fd)
         return stopped(folder, task_id)
 
+    def interruption(task_id):
+        if halt(task_id):
+            return "stopped"
+        return "timed_out" if time.monotonic() >= deadline else None
+
     def save():
         report["provider_holds"] = sorted(held)
         atomic_json(folder / "report.json", report)
@@ -336,23 +341,31 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
                     continue
                 worker.terminate()
                 # If termination cannot be confirmed, leave the lease running.
+                if outcome == "exited" and backend is not None:
+                    try:
+                        if worker.adapter.result(worker.directory)["status"] == "ready":
+                            # Checked in the background: stops and other workers stay supervised.
+                            backend.begin_check(worker, plan["tasks"][task_id]["paths"])
+                            continue
+                    except (FactoryError, OSError, ValueError) as exc:
+                        outcome = getattr(exc, "outcome", "checkpoint_or_result_rejected")
                 del active[task_id]
-                if outcome == "exited":
+                if outcome in ("exited", "checked"):
                     try:
                         value = worker.adapter.result(worker.directory)
                         if value["status"] == "ready":
                             with scheduler.locked(root) as state:
-                                if backend is not None:
-                                    backend.collect(worker, root, state)
+                                note = (backend.collect(worker, root, state, lambda: interruption(task_id))
+                                        if backend is not None else None)
                                 checkpoint(root, state, worker.claim, "Worker reported ready; private run " + folder.name
-                                           + "/" + task_id + "; independently verify tests and Gate 2.")
+                                           + "/" + task_id + "; independently verify tests and Gate 2." + (" " + note if note else ""))
                             report["tasks"][task_id] = "submitted"
                             continue
                         if value["status"] == "provider_unavailable":
                             held.add(worker.claim["provider"])
                         outcome = value["status"]
-                    except (FactoryError, OSError, ValueError):
-                        outcome = "checkpoint_or_result_rejected"
+                    except (FactoryError, OSError, ValueError) as exc:
+                        outcome = getattr(exc, "outcome", "checkpoint_or_result_rejected")
                 elif outcome == "cli_failed":
                     held.add(worker.claim["provider"])
                 block(root, worker.claim, "Launcher: " + outcome + "; inspect private run " + folder.name + "/" + task_id)

@@ -60,6 +60,7 @@ CATALOG = {
         "commands": {"docker-smoke": "scripts/factory_docker_smoke.py", "docker-egress": "scripts/factory_egress.py"},
         "files": ["scripts/factory_docker.py", "scripts/factory_docker_smoke.py", "scripts/factory_container_worker.py",
                   "scripts/factory_egress.py", "scripts/factory_egress_proxy.py", "scripts/factory_claude_probe.py",
+                  "scripts/factory_honesty.py", ".claude/hooks/honesty_check.py",
                   "docker/factory/Dockerfile", "docker/factory/Dockerfile.dockerignore",
                   "docker/factory/seccomp.json", "docs/factory/docker.md"],
         "description": "Disposable tracked-file snapshots and optional Docker worker backend.",

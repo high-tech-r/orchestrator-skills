@@ -98,6 +98,48 @@ ab.chatgpt.com (telemetry) and *.oaiusercontent.com (purpose unknown) were not
 needed. Add a host only after a refusal in `log` and operator review. Claude hosts are not
 yet determined.
 
+### Swallowed-error check before import
+
+Project hooks do not run in workers. After a worker ends and before anything is
+imported, the coordinator applies this repository's honesty detectors from its own
+copy ([factory_honesty.py](../../scripts/factory_honesty.py)). It looks for
+swallowed exceptions and null authorization values that the worker added; the same
+problem already present in the file does not count.
+
+The coordinator first freezes both versions of every changed file under `import/`
+in the private run folder. The check reads that copy and the import uses the same
+copy, verified by hash and mode. If the workspace or the host worktree changed in
+the meantime, nothing is imported. Stop requests and the batch deadline are checked
+once more directly before the first file is replaced (import.json then says
+`cancelled`). If replacing or its final record fails, the task is blocked with
+`import_incomplete`. import.json in the run folder normally lists the files already
+replaced, but the same disk problem can prevent its update: any status other than
+`complete` or `cancelled`, including `started`, means unknown, not untouched. Compare
+every listed file with `import/before` and `import/after` before resuming. Other host programs must
+not write to the worktree meanwhile; a write between two replacements is not
+detected. The check is a separate process with time,
+memory and output limits; stop requests, the batch deadline and other workers stay
+supervised while it runs.
+
+- Found: the task becomes blocked with `honesty_review_required`, nothing is
+  imported. See honesty-output.json in the private run folder. If the code is right,
+  the operator reviews and imports it by hand; there is no override switch.
+- Check failed, timed out, incomplete or could not read a file:
+  `honesty_check_unavailable`, also blocked.
+- Covered: Python, JavaScript/TypeScript, Dart, Ruby, PHP, Java, Kotlin, C#. Other
+  changed files, such as Go, templates and SQL, are listed as not covered, and the
+  submission states how many.
+
+This is a pattern check, not proof. It cannot see a false success message, and a
+block that merely mentions a word like log or error passes. Gate 2 and review
+remain required. Natively started workers (without Docker) do not get this check.
+
+It also does not replace the project's deny_guard and permission_gate hooks. Those
+refuse an operation before it happens. A Docker worker is instead confined to its
+container, its workspace copy and the allowed hosts, and only its final changes are
+judged. Nothing undoes what it did inside, or sent to an allowed host. Do not use
+Docker workers for a project that needs an operation refused beforehand.
+
 ### Nested CLI sandboxes and seccomp
 
 Docker's default seccomp profile blocks the user namespace that the CLIs' own
