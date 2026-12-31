@@ -476,7 +476,7 @@ class DockerBackend:
                 "--pull", "never", "--interactive", "--init", "--read-only",
                 "--user", f"{os.getuid()}:{os.getgid()}", "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges",
-                *(seccomp_option() if provider == "codex" else []), "--pids-limit", "256",
+                *seccomp_option(), "--pids-limit", "256",
                 "--memory", "4g", "--memory-swap", "4g", "--cpus", "2",
                 "--network", self.settings["network"], "--log-driver", "none",
                 "--no-healthcheck", "--restart", "no",

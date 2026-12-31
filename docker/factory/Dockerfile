@@ -7,7 +7,7 @@ ARG WORKER_UID=1000
 ARG WORKER_GID=1000
 RUN printf '%s\n' "$CODEX_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$' && \
     printf '%s\n' "$CLAUDE_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$' && \
-    apt-get update && apt-get install -y --no-install-recommends python3 git ca-certificates passwd && \
+    apt-get update && apt-get install -y --no-install-recommends python3 git ca-certificates passwd bubblewrap socat && \
     rm -rf /var/lib/apt/lists/* && \
     npm install -g --prefix /usr/local "@openai/codex@$CODEX_VERSION" "@anthropic-ai/claude-code@$CLAUDE_VERSION"
 # Numeric identity must match the WSL coordinator's uid/gid for scratch mounts.

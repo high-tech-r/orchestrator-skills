@@ -9,6 +9,7 @@ from pathlib import Path
 import socket
 import time
 
+import factory_claude_probe as claude
 import factory_container_worker as container_worker
 import factory_docker as docker
 import factory_scheduler as scheduler
@@ -153,6 +154,16 @@ def down(b):
     b.cli.call("rm", info["Id"])
 
 
+def claude_probe(b):
+    """Real Claude Code, scripted loopback API: no network, login or model."""
+    tmpfs = [a for d in ("/tmp", "/home/factory", "/workspace", "/exchange")
+             for a in ("--tmpfs", f"{d}:uid={os.getuid()},gid={os.getgid()},mode=0700")]
+    return json.loads(b.cli.call(
+        "run", "--rm", "--label", "factory.container=" + docker.PROBE_LABEL, "--network", "none", "--workdir", "/workspace",
+        *tmpfs, *docker.seccomp_option(), *hardening("2g"), b.settings["image"], "-I", "-c",
+        Path(claude.__file__).read_text(encoding="utf-8"), timeout=100))
+
+
 def probe(b):
     # Not a lock: a worker may start later. If its supervisor observes this probe,
     # it stops the worker; a probe finishing between two checks goes unnoticed.
@@ -180,8 +191,9 @@ def probe(b):
         timeout=60).splitlines()
     if len(lines) != 2:
         raise FactoryError("Unexpected sandbox probe output.")
-    actual = {"network": network, "control": json.loads(lines[0]), "sandbox": json.loads(lines[1])}
-    expected = {"network": expected_network(s["egress_hosts"]), "control": SANDBOX_CONTROL, "sandbox": SANDBOX_EXPECTED}
+    actual = {"network": network, "control": json.loads(lines[0]), "sandbox": json.loads(lines[1]), "claude": claude_probe(b)}
+    expected = {"network": expected_network(s["egress_hosts"]), "control": SANDBOX_CONTROL, "sandbox": SANDBOX_EXPECTED,
+                "claude": claude.EXPECTED}
     # Exact comparison: missing or empty results are failures.
     failed = [k for k in expected if actual[k] != expected[k]]
     return {"status": "failed" if failed else "passed", "failed": failed, **actual}

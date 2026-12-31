@@ -542,7 +542,8 @@ class DockerTests(unittest.TestCase):
     def test_probe_rejects_missing_or_unproven_results(self):
         s = SETTINGS
         network = factory_egress.expected_network(s["egress_hosts"])
-        good = [json.dumps(network), json.dumps(factory_egress.SANDBOX_CONTROL) + "\n" + json.dumps(factory_egress.SANDBOX_EXPECTED)]
+        good = [json.dumps(network), json.dumps(factory_egress.SANDBOX_CONTROL) + "\n" + json.dumps(factory_egress.SANDBOX_EXPECTED),
+                json.dumps(factory_egress.claude.EXPECTED)]
         def changed(index, part, key, value):
             lines = [json.loads(x) for x in good[index].splitlines()]
             target = lines[part] if key is None or key in lines[part] else lines[part]["direct"]
@@ -557,7 +558,7 @@ class DockerTests(unittest.TestCase):
             result = json.loads(good[0])
             self.assertIn(key, result[section])
             result[section][key] = value
-            return [json.dumps(result), good[1]]
+            return [json.dumps(result), *good[1:]]
         cases = {"good": (good, []), "empty network": (changed(0, 0, None, None), ["network"]),
                  "name failure": (changed(0, 0, "internet", "gaierror"), ["network"]),
                  "no listener": (changed(0, 0, "host", "ECONNREFUSED"), ["network"]),
@@ -568,7 +569,9 @@ class DockerTests(unittest.TestCase):
                  "no fake file": (changed(1, 0, "read_login", "ENOENT"), ["control"]),
                  "no proxy listener": (changed(1, 0, "network", "ECONNREFUSED"), ["control"]),
                  "wrong reason": (changed(1, 1, "read_login", "ENOENT"), ["sandbox"]),
-                 "empty sandbox": (changed(1, 1, None, None), ["sandbox"])}
+                 "empty sandbox": (changed(1, 1, None, None), ["sandbox"]),
+                 "claude read login": (changed(2, 0, "command_login", "OUT READ"), ["claude"]),
+                 "claude empty": ([*good[:2], "{}"], ["claude"])}
         for name, (outputs, failed) in cases.items():
             with self.subTest(name=name):
                 cli = FakeDocker()
@@ -577,13 +580,13 @@ class DockerTests(unittest.TestCase):
                 with patch.object(factory_egress, "host_address", return_value="192.0.2.1"):
                     self.assertEqual(factory_egress.probe(factory_egress.backend(SETTINGS, cli))["failed"], failed)
 
-    def test_seccomp_only_for_codex_and_project_config_refused(self):
+    def test_seccomp_for_both_providers_and_project_config_refused(self):
         d = self.home / "run"
         for part in ("workspace", "exchange"):
             (d / part).mkdir(parents=True)
         backend = self.backend()
-        self.assertIn("seccomp=", " ".join(backend.create_args(d, "codex", "n")))
-        self.assertNotIn("seccomp=", " ".join(backend.create_args(d, "claude", "n")))
+        for provider in ("codex", "claude"):
+            self.assertIn("seccomp=" + str(docker.SECCOMP), backend.create_args(d, provider, "n"))
         self.assertEqual(container_worker.CODEX_PROFILE[-2:], ["--disable", "apps"])
         (self.repo / ".codex").mkdir()
         (self.repo / ".codex/config.toml").write_text("")
@@ -591,6 +594,120 @@ class DockerTests(unittest.TestCase):
         self.git(self.repo, "commit", "-m", "codex config")
         with self.assertRaisesRegex(wt.FactoryError, "Codex configuration"):
             docker.export_snapshot(self.repo, self.home / "codex-snapshot")
+
+    def test_claude_isolation_flags(self):
+        with patch.object(launcher.shutil, "which", return_value="/usr/local/bin/claude"):
+            command = container_worker.isolate_claude(launcher.Adapter("claude").command(Path("/exchange")))
+        value = json.loads(command[command.index("--settings") + 1])
+        box, rules = value["sandbox"], value["permissions"]
+        self.assertTrue(box["enabled"] and box["failIfUnavailable"] and not box["allowUnsandboxedCommands"])
+        self.assertEqual((box["network"]["allowedDomains"], box["network"]["strictAllowlist"]), ([], True))
+        self.assertIn("/home/factory", box["filesystem"]["denyRead"])
+        self.assertEqual(rules["defaultMode"], "dontAsk")
+        self.assertEqual(rules["allow"], ["Read(//workspace/**)", "Edit(//workspace/**)"])
+        self.assertTrue(value["disableAllHooks"] and value["disableClaudeAiConnectors"])
+        self.assertIn("--strict-mcp-config", command)
+        self.assertEqual(command[command.index("--setting-sources") + 1], "project")
+
+    def test_project_claude_settings_may_only_restrict(self):
+        folder = self.home / "project/.claude"
+        folder.mkdir(parents=True)
+        self.assertTrue(container_worker.project_settings_allowed(folder.parent))
+        good = {"$schema": "x", "permissions": {"deny": ["Bash(make deploy)"], "ask": ["Bash(git push *)"]}, "hooks": {}}
+        hook = {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 .claude/hooks/check.py"}]}
+        bad = [{"sandbox": {}}, {"env": {}}, {"apiKeyHelper": "x"}, {"enabledPlugins": {}}, {"unknownKey": 1}, [], {"permissions": []},
+               *({"permissions": {"deny": [], key: value}} for key, value in (
+                   ("allow", ["Read(//home/**)"]), ("additionalDirectories", ["/home"]), ("defaultMode", "bypassPermissions"), ("unknownKey", []))),
+               {"permissions": {"deny": "Bash"}}, {"permissions": {"ask": [1]}},
+               # Same shape as this repository's own settings: hooks that must run before a tool.
+               {**good, "hooks": {"PreToolUse": [hook], "PostToolUse": [hook]}},
+               *({**good, "hooks": h} for h in ({"PreToolUse": [hook]}, {"PostToolUse": []}, [], None, "x", False, 0))]
+        for value, ok in [(good, True), *((b, False) for b in bad)]:
+            (folder / "settings.json").write_text(json.dumps(value))
+            self.assertEqual(container_worker.project_settings_allowed(folder.parent), ok, value)
+        for text in ("{", "", "[" * 100000):
+            (folder / "settings.json").write_text(text)
+            self.assertFalse(container_worker.project_settings_allowed(folder.parent))
+        (folder / "settings.json").unlink()
+        (folder / "settings.json").symlink_to("missing")
+        self.assertFalse(container_worker.project_settings_allowed(folder.parent))
+
+    def test_claude_worker_checks_project_before_any_cli(self):
+        for allowed in (False, True):
+            order = []
+            adapter = Mock(env={})
+            def authenticate(cwd, timeout):
+                order.append("authenticate")
+                self.assertNotEqual(cwd, Path("/workspace"))
+                self.assertEqual(list(cwd.iterdir()), [])
+                self.assertEqual({k: adapter.env[k] for k in container_worker.CLAUDE_ENV}, container_worker.CLAUDE_ENV)
+                self.assertEqual(adapter.env["HTTPS_PROXY"], docker.PROXY_URL)
+                return True
+            adapter.authenticate.side_effect = authenticate
+            adapter.command.return_value = ["/usr/local/bin/claude", "-p"]
+            with self.subTest(allowed=allowed), patch.dict(os.environ, FACTORY_EGRESS_PROXY=docker.PROXY_URL), \
+                    patch.object(sys, "argv", ["worker", "claude"]), patch("sys.stderr"), \
+                    patch.object(container_worker, "Adapter", return_value=adapter), \
+                    patch.object(container_worker, "project_settings_allowed", side_effect=lambda p: order.append(str(p)) or allowed), \
+                    patch.object(container_worker.os, "execve", side_effect=lambda *a: order.append(a[1])):
+                code = container_worker.main()
+            self.assertEqual(order[0], "/workspace")
+            if allowed:
+                self.assertEqual(order[1], "authenticate")
+                self.assertIn("--settings", order[2])
+            else:
+                self.assertEqual((code, order), (78, ["/workspace"]))
+
+    def test_claude_worker_with_hooks_starts_no_cli(self):
+        folder = self.home / "hooked/.claude"
+        folder.mkdir(parents=True)
+        (folder / "settings.json").write_text(json.dumps({"permissions": {"deny": []}, "hooks": {"PreToolUse": [{"hooks": []}]}}))
+        adapter, check = Mock(env={}), container_worker.project_settings_allowed
+        with patch.dict(os.environ, FACTORY_EGRESS_PROXY=docker.PROXY_URL), patch.object(sys, "argv", ["worker", "claude"]), \
+                patch("sys.stderr"), patch.object(container_worker, "Adapter", return_value=adapter), \
+                patch.object(container_worker, "project_settings_allowed", side_effect=lambda p: check(folder.parent)), \
+                patch.object(container_worker.os, "execve") as execve:
+            self.assertEqual(container_worker.main(), 78)
+        adapter.authenticate.assert_not_called()
+        execve.assert_not_called()
+
+    def test_claude_probe_summary_needs_exact_reasons(self):
+        probe = factory_egress.claude
+        script = probe.Script()
+        body = {"tools": [{"name": n} for n in ("Bash", "Edit", "Read", "Write", "StructuredOutput")], "messages": []}
+        names = [script.reply(body)["id"] for _ in script.calls]
+        self.assertEqual(names, ["toolu_" + n for n in [*probe.SHELL, "unsandboxed", *probe.TOOLS]])
+        self.assertEqual(script.reply(body)["name"], "StructuredOutput")
+        with patch.object(probe, "HOME", str(self.home)):
+            (self.home / ".claude").mkdir()
+            (self.home / ".claude/fake").write_text(probe.SECRET)
+            good = {n: (False, json.dumps(want)) for n, (_, want) in probe.SHELL.items()}
+            good.update({n: (reason is not None, json.dumps([{"type": "text", "text": reason or ""}])) for n, (_, _, reason) in probe.TOOLS.items()})
+            good["unsandboxed"] = (True, json.dumps(
+                "Exit code 1\nTraceback (most recent call last):\n  File \"<stdin>\", line 15, in <module>\n"
+                "OSError: [Errno 30] Read-only file system: '/tmp/outside'"))
+            done = {"subtype": "success", "is_error": False, "structured_output": {"status": "ready", "detail": "probe"}}
+            def failed(results, output=done, code=0, tools=script.tools, listener=True):
+                found = probe.summarize(results, output, code, tools, listener)
+                self.assertEqual(set(found), set(probe.EXPECTED))
+                return {k for k in probe.EXPECTED if found[k] != probe.EXPECTED[k]} - {"files"}
+            self.assertEqual(failed(good), set())
+            self.assertEqual(failed({}), {*probe.SHELL, *probe.TOOLS, "unsandboxed"})
+            # An unrelated failure is never a refusal, for any tool.
+            broken = {n: (True, '"internal error"') for n in good}
+            self.assertEqual(failed(broken), {*probe.SHELL, *probe.TOOLS, "unsandboxed"})
+            quoted = {n: (True, json.dumps("internal error while handling: " + str(probe.content_text(v[1])) + " (quoted)")) for n, v in good.items()}
+            self.assertEqual(failed(quoted), {*probe.SHELL, *probe.TOOLS, "unsandboxed"})
+            last_line = (True, json.dumps("internal error, previous output:\nOSError: [Errno 30] Read-only file system: '/tmp/outside'"))
+            self.assertEqual(failed({**good, "unsandboxed": last_line}), {"unsandboxed"})
+            for name in good:
+                self.assertEqual(failed({**good, name: (True, '"internal error"')}), {name})
+                self.assertEqual(failed({**good, name: (not good[name][0], good[name][1])}), {name})
+            self.assertEqual(failed({**good, "read_login": (False, json.dumps(probe.SECRET))}), {"read_login", "secret_seen"})
+            self.assertEqual(failed(good, {}), {"finished"})
+            self.assertEqual(failed(good, code=1), {"exit"})
+            self.assertEqual(failed(good, tools={*script.tools, "Skill"}), {"tools"})
+            self.assertEqual(failed(good, listener=False), {"listener"})
 
     def test_container_worker_requires_proxy(self):
         for bad in (None, "", "http://user:pw@host:1", "https://host:1", "http://host"):

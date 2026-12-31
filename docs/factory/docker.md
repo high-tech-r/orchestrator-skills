@@ -98,10 +98,10 @@ ab.chatgpt.com (telemetry) and *.oaiusercontent.com (purpose unknown) were not
 needed. Add a host only after a refusal in `log` and operator review. Claude hosts are not
 yet determined.
 
-### Nested Codex sandbox and seccomp
+### Nested CLI sandboxes and seccomp
 
-Docker's default seccomp profile blocks the user namespace that Codex's own
-sandbox needs. Workers use [seccomp.json](../../docker/factory/seccomp.json):
+Docker's default seccomp profile blocks the user namespace that the CLIs' own
+sandboxes need. Workers use [seccomp.json](../../docker/factory/seccomp.json):
 Docker v29.5.3's default (moby, Apache-2.0) plus clone/unshare only with
 CLONE_NEWUSER, and mount, umount2 and pivot_root. The process still has no
 capabilities, so mounts work only inside such a namespace. This exposes more
@@ -109,13 +109,38 @@ kernel surface to worker code than the default; it is an operator-approved
 trade-off. The file hash is pinned; a changed file stops the worker. Recheck
 the base profile when upgrading Docker. Never use seccomp=unconfined.
 
-Only Codex workers get this profile; Claude workers keep Docker's default.
+Both workers get this same profile.
+
+Claude workers run Claude Code's Bash sandbox (bubblewrap and socat in the image)
+with fixed settings: files may change only in the workspace, commands run only
+inside the sandbox without network or login access, anything else is denied
+without asking, and the worker refuses to start if the sandbox is unavailable.
+Only Bash, Edit, Read and Write are available. Connectors, MCP servers, user
+settings and hooks are off; hooks would run outside the sandbox, next to the
+login. Project CLAUDE.md and permission deny/ask rules still apply; ask means
+refused, as nobody can answer. Project settings may contain only those rules:
+anything else, such as allow or additionalDirectories, and any hook stop the
+worker before any CLI runs. So projects with hooks, including this repository,
+cannot use Claude workers yet. That needs trusted checks outside the worker that
+act before a tool runs and before a result is submitted.
+
+Weaker than Codex: Claude's Unix-socket filter needs namespaces this seccomp
+profile refuses, so it is off, and /proc is shared with the container. A command
+can list the Claude process, but runs in its own process namespace and so cannot
+address it by ID. `probe` confirms, for the paths it tries, that a command cannot
+read that process's memory, environment or open files, and that the only socket
+files it finds belong to Claude's own sandbox proxy. That proxy refused the two
+destinations tried. It uses an artificial home, not the real login volume, and
+says nothing about sockets or paths it did not try.
 
 `probe` runs Python under `codex sandbox` with the worker's permission profile and
 a fake credential. After a control run without the sandbox, it confirms that such
 a command can write the workspace, but not /exchange or the login volume, cannot
 read the login and has no network. It does not exercise apply_patch, MCP or other
-tools of a real `codex exec`. ChatGPT connectors are disabled by `--disable apps`,
+tools of a real `codex exec`. It also runs the real Claude Code with the worker's
+flags against a scripted API inside a container without network, login or model,
+and checks each available tool. A refusal counts only if its text equals the one
+known for the pinned CLI version. ChatGPT connectors are disabled by `--disable apps`,
 and a tracked .codex/config.toml is refused. The Codex process itself still reads
 its login and uses the proxy.
 
@@ -165,7 +190,7 @@ python3 scripts/factory_launcher.py --root "$ROOT" run \
 ```
 Status/stop commands unchanged. Each container uses immutable image ID, no
 pull, non-root UID/GID, readonly root, drop all capabilities, no-new-privileges,
-Docker's default seccomp (Codex: the profile above), init, no restart, 2 CPUs, 4 GiB RAM, 256 process limit
+the seccomp profile above, init, no restart, 2 CPUs, 4 GiB RAM, 256 process limit
 and 512 MiB /tmp. Host scratch bind is NOT disk-quota enforced: 1 GiB and 30,000
 entries checked at export/import; arrange disk quotas or disposable storage for
 stronger limits. Existing root .agents/.claude/.codex/.orchestrator/.github and
