@@ -74,6 +74,54 @@ def validate_plan(plan, state):
     return plan
 
 
+def handoff(root, prior, replacement, task_id, head, evidence, confirmed):
+    """Operator-only reassignment. No worker, lease, approval or retry is created."""
+    if confirmed is not True:
+        raise FactoryError("Human authorization for this provider and snapshot is required.")
+    scheduler.nonempty(evidence)
+    wt.commit_id(head)
+    with launcher_lock(root), scheduler.locked(root) as state:
+        nightly = root / "nightly"
+        if (nightly / "approval.json").exists() and not (nightly / "paused").is_file():
+            raise FactoryError("Pause the armed nightly schedule before changing provider.")
+        if any(r["status"] in ("running", "provisioning") for r in state["records"].values()):
+            raise FactoryError("Reconcile outstanding leases before handoff.")
+        task, record = scheduler.get_task(state, task_id)
+        validate_plan(prior, state)
+        if task_id not in prior["tasks"] or record["status"] not in ("pending", "blocked"):
+            raise FactoryError("Only planned pending or blocked tasks can change provider.")
+        source = task["provider"]
+        target = "codex" if source == "claude" else "claude"
+        blocked = record["status"] == "blocked"
+        if blocked:
+            repo = Path(state["repo"])
+            actual = wt.verify_checkout(repo, root, task_id, task["base"])
+            if actual != head or not wt.clean(wt.worktree_path(root, task_id)):
+                raise FactoryError("Expected clean, approved checkpoint.")
+            if head != task["base"]:
+                wt.verify_changes(repo, root, task_id, task["base"], task["paths"])
+        elif head != task["base"]:
+            raise FactoryError("Pending task requires the approved base.")
+        # Only the selected provider and explicit restart evidence may change.
+        item = dict(prior["tasks"][task_id], provider=target)
+        task["provider"] = target
+        validate_plan(replacement, state)
+        if task_id not in replacement["tasks"]:
+            raise FactoryError("Replacement plan omits handoff task.")
+        new_item = replacement["tasks"][task_id]
+        if blocked:
+            item["resume_evidence"] = scheduler.nonempty(new_item["resume_evidence"])
+        elif new_item["resume_evidence"] is not None:
+            raise FactoryError("Pending tasks cannot resume.")
+        if replacement != dict(prior, tasks={**prior["tasks"], task_id: item}):
+            raise FactoryError("Handoff cannot change instructions, limits or other tasks.")
+        if blocked:
+            record["head"] = head
+        scheduler.event(state, task_id, "handoff", f"{source} -> {target} at {head}: {evidence}")
+        scheduler.write_state(root, state)
+        return {"id": task_id, "provider": target, "status": record["status"], "head": head}
+
+
 def run_dir(root, run_id):
     if not isinstance(run_id, str) or not re.fullmatch(r"[0-9a-f]{32}", run_id):
         raise FactoryError("Invalid run id.")
@@ -429,6 +477,13 @@ def main():
     p.add_argument("--isolated-environment-confirmed", action="store_true")
     p.add_argument("--subscription-only-confirmed", action="store_true")
     p.add_argument("--docker-config", type=Path, help="Operator-approved Docker execution configuration.")
+    p = commands.add_parser("handoff", help="Operator-only provider change without starting work.")
+    p.add_argument("--prior-plan", type=Path, required=True)
+    p.add_argument("--plan", type=Path, required=True)
+    p.add_argument("--task", required=True)
+    p.add_argument("--head", required=True)
+    p.add_argument("--evidence", required=True)
+    p.add_argument("--human-confirmation", action="store_true")
     p = commands.add_parser("status")
     p.add_argument("--run-id", required=True)
     p = commands.add_parser("stop")
@@ -438,6 +493,12 @@ def main():
     try:
         root = wt.canonical_dir(args.root)
         scheduler.private_root(root)
+        if args.command == "handoff":
+            result = handoff(root, scheduler.read_json(args.prior_plan, 1024 * 1024),
+                             scheduler.read_json(args.plan, 1024 * 1024), args.task,
+                             args.head, args.evidence, args.human_confirmation)
+            print(json.dumps(result))
+            return 0
         if args.command == "status":
             print(json.dumps(scheduler.read_json(run_dir(root, args.run_id) / "report.json"), ensure_ascii=False))
             return 0

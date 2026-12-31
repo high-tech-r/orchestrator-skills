@@ -263,6 +263,9 @@ def resume(root: Path, state: dict, task_id: str, evidence: str) -> dict:
     repo = Path(state["repo"])
     path = wt.worktree_path(root, task_id)
     head = wt.verify_checkout(repo, root, task_id, task["base"])
+    last = next((e for e in reversed(state["events"]) if e["task"] == task_id), None)
+    if last and last["action"] == "handoff" and head != record["head"]:
+        raise FactoryError("Handoff checkpoint changed; renew operator approval.")
     if not wt.clean(path):
         raise FactoryError("Dirty checkpoint: inspect and commit approved changes first.")
     if head != task["base"]:

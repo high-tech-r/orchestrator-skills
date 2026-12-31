@@ -14,7 +14,7 @@ FEATURE = re.compile(r"F-[0-9]{3,8}")
 SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 PROTECTED_ROOTS = (".git", ".claude", ".codex", ".orchestrator", ".github",
                    "docs/backlog.html", "scripts/backlog.py")
-PROTECTED_NAMES = {"agents.md", "claude.md", ".git", ".gitmodules", ".gitattributes",
+PROTECTED_NAMES = {".agents", ".mcp.json", "agents.md", "claude.md", ".git", ".gitmodules", ".gitattributes",
                    ".gitignore", ".pre-commit-config.yaml", ".zshrc", ".bashrc"}
 
 

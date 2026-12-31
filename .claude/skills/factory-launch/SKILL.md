@@ -16,3 +16,5 @@ Read [launcher.md](../../../docs/factory/launcher.md) and the existing working a
 For WSL2 prefer --docker-config with an operator-approved immutable image, restricted network and dedicated provider volumes. Read [docker.md](../../../docs/factory/docker.md); run the account-free smoke test before any real worker. No Docker socket/host home/Git metadata mounts.
 
 Nightly scheduling is opt-in after real Docker acceptance; see [nightly.md](../../../docs/factory/nightly.md). Operator arms explicit dates and scope, no automatic retry or permission changes. Check morning receipts without auto-accepting gates.
+
+For an operator-requested transfer between Claude Code and Codex, use factory-bridge to summarize the checkpoint and outstanding gates. Only the operator may perform the documented handoff. Keep independent approved work moving while a provider is held. Never convert a denial, CLI error or usage limit into automatic fallback.

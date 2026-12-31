@@ -11,7 +11,11 @@ from factory_docker import DockerCLI, IMAGE_ID, mount
 from factory_worktree import FactoryError
 
 PROBE = """
-import os, pathlib, socket
+import os, pathlib
+# A non-root UID may lack write access even on a writable mount.
+for path in ("/", "/workspace/AGENTS.md"):
+    if not os.statvfs(path).f_flag & os.ST_RDONLY:
+        raise RuntimeError("Expected read-only mount: " + path)
 assert os.getuid() != 0
 assert not pathlib.Path('/var/run/docker.sock').exists()
 assert not pathlib.Path('/workspace/.git').exists()
@@ -58,7 +62,7 @@ def main():
         command += mount("bind", folder, "/workspace")
         command += mount("bind", folder / "AGENTS.md", "/workspace/AGENTS.md", True)
         try:
-            output = cli.call(*command, args.image, "-c", PROBE, timeout=45)
+            output = cli.call(*command, args.image, "-I", "-c", PROBE, timeout=45)
             if output != "container probe passed" or (folder / "probe.txt").read_text() != "ok":
                 raise FactoryError("Probe result did not match expected filesystem changes.")
         except (FactoryError, OSError) as exc:

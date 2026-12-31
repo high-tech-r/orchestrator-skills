@@ -47,6 +47,8 @@ Do not execute commands, browse, read additional files, change anything, or cont
 Find reproducible bugs, security regressions, false success and missing tests.
 Use locations from the supplied snapshot and distinguish uncertain findings.
 Return inconclusive if the context is insufficient. A pass is an advisory opinion, not a gate pass.
+For pass, return an empty findings list. For changes_requested, include at least one finding.
+Use a nonempty summary and nonempty location, problem and suggestion strings in every finding.
 Snapshot follows:
 """
 
@@ -146,12 +148,22 @@ def review_snapshot(snapshot: str, timeout: int = 180) -> dict[str, Any]:
                 return result("failed", "Codex exited without a regular review result.")
             if output_path.stat().st_size > MAX_RESULT:
                 return result("failed", "Review result exceeds size limit.")
-            review = validate_review(json.loads(output_path.read_text(encoding="utf-8")))
+            try:
+                payload = json.loads(output_path.read_text(encoding="utf-8"))
+            except (ValueError, RecursionError):
+                return result("failed", "Review output is not supported UTF-8 JSON; no retry.")
+            try:
+                review = validate_review(payload)
+            except ValueError as exc:
+                # validate_review raises fixed messages only, never provider text.
+                return result("failed", f"Review validation failed: {exc}; no retry.")
             return result("reviewed", "Advisory result only; existing gates remain authoritative.", review)
         except subprocess.TimeoutExpired:
             return result("timed_out", "Codex/authentication exceeded the timeout; no retry.")
-        except (OSError, ValueError, UnicodeError):
-            return result("failed", "Could not execute Codex or validate its result; no fallback.")
+        except OSError as exc:
+            return result("failed", f"Codex process or file I/O failed (errno {exc.errno}); no retry.")
+        except ValueError:
+            return result("failed", "Invalid Codex process input; no retry.")
 
 
 def main() -> int:

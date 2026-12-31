@@ -175,3 +175,50 @@ References: [Claude CLI](https://code.claude.com/docs/en/cli-reference),
 [Codex configuration](https://learn.chatgpt.com/docs/config-file/config-reference).
 
 For time-bounded unattended operation use [nightly.md](nightly.md) with Docker live acceptance. The nightly scheduler shares the launcher lock, checks absolute window cutoff, and supplies morning receipts. Timer templates are not automatically installed.
+
+## Claude Code と Codex の連携
+
+既存プロジェクトでは専用の検証ブランチと、プロジェクト外の個人専用ディレクトリを使う。以下は WSL2 でフレームワークのルートから実行する。PROJECT は信頼済みの検証用 checkout の絶対パス。設定の変更は不要。既存の同名 Skill、シンボリックリンク、共有ディレクトリには上書きしない。
+
+```bash
+set -eu
+umask 077
+: "${PROJECT:?set PROJECT to a dedicated checkout}"
+PRIVATE="$(mktemp -d "$HOME/factory-integration.XXXXXXXX")"
+export FACTORY_HOME="$PRIVATE/runtime"
+python3 -B scripts/factory_modules.py configure --profile nightly --output "$PRIVATE/modules.yaml"
+python3 -B scripts/factory_modules.py install --config "$PRIVATE/modules.yaml" --bundle "$FACTORY_HOME"
+python3 -B scripts/factory_modules.py verify --bundle "$FACTORY_HOME"
+for parent in .claude .agents; do
+  test ! -L "$PROJECT/$parent"
+  test ! -L "$PROJECT/$parent/skills"
+  dest="$PROJECT/$parent/skills/factory-bridge"
+  test ! -e "$dest" && test ! -L "$dest" || exit 1
+done
+for parent in .claude .agents; do
+  mkdir -p "$PROJECT/$parent/skills"
+  dest="$PROJECT/$parent/skills/factory-bridge"
+  mkdir "$dest"
+  cp .claude/skills/factory-bridge/SKILL.md "$dest/"
+done
+```
+
+両 CLI を検証ブランチで開き直し、Claude Code では /factory-bridge、Codex では $factory-bridge で進捗や引継ぎ候補を確認する。外部バンドルのパスと非公開状態 ROOT は信頼された運用端末だけで指定する。nightly プロファイルは必要な CLI を配置するだけで予約も実行もしない。追加したファイルは未追跡になる。実際のスケジューラー初期化にはクリーンな checkout が必要。既存の手順に従い承認済みコミットを使うか、別のクリーンな checkout を指定する。
+
+既存の CLAUDE.md、Skills、MCP、フックは元の端末上でそのまま利用する。プロバイダー間で認証情報や MCP 設定を複製しない。プロジェクト内に MCP 設定や秘密がある場合はスナップショット送信の前に内容と実行権限を確認し、未承認の情報があれば停止する。設定変更が別途必要な場合は、事前にオペレーターがアクセス制限した保管先へバックアップする。
+
+取り消すときは追加した2つの SKILL.md を元のファイルと cmp で照合し、一致する場合だけ追加ディレクトリをそれぞれ PRIVATE 配下の別名に退避する。変更があれば差分を保全する。FACTORY_HOME を解除し、実行中のバンドルや既存設定を削除しない。
+
+### 運用者による handoff
+
+1. 利用枠の状況を運用者が確認する。課金、権限拒否、障害を自動判別して迂回しない。夜間は独立した承認済みタスクを続行し、保留分を朝にまとめる。担当変更前に予約を pause し、プロセス・コンテナの停止とリースの解消を確認する。
+2. 運用者が元計画と変更計画を非公開で管理する。対象の provider だけを claude から codex または逆方向に変更する。blocked では停止と作業点を確認した resume_evidence も必要。未取込の Docker 作業や未コミットの変更は自動転送しない。pending は基点、blocked は検証済み worktree の HEAD を使う。
+3. 受け手への送信範囲、対象 SHA、作業指示、費用、隔離、レビュー条件が承認内にあることを確認する。下記は運用者専用。証跡は非機密の参照 ID を使う。確認フラグは本人認証や署名の代替にならない。実行者と状態ファイルへのアクセスを OS 側で制限する。
+
+```bash
+python3 -B "$FACTORY_HOME/scripts/factory_launcher.py" --root "$ROOT" handoff \
+  --prior-plan "$OLD_PLAN" --plan "$NEW_PLAN" --task "$TASK" \
+  --head "$APPROVED_SHA" --evidence "$APPROVAL_REF" --human-confirmation
+```
+
+4. report で担当、状態、履歴を確認する。handoff は起動や承認を行わない。実行時に同じ変更計画を指定し、通常の run の条件を満たすこと。既存の予約は流用せず、受入済みの運用者が再設定する。blocked の夜間再開は禁止。担当を戻す場合も同じ検証と承認が必要。

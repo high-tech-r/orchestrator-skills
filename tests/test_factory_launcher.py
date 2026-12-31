@@ -76,6 +76,72 @@ class LauncherTests(unittest.TestCase):
         with patch.object(launcher, "Adapter", FakeAdapter):
             return launcher.supervise(self.root, plan, folder)
 
+    def test_handoff_blocked_to_codex_preserves_gates(self):
+        self.initialize(self.task("F-001", provider="claude", tier="A"))
+        old = self.plan()
+        self.run_fake(old, {"F-001": "blocked"})
+        new = self.plan()
+        new["tasks"]["F-001"].update(provider="codex", resume_evidence="stopped and inspected")
+        result = launcher.handoff(self.root, old, new, "F-001", self.base, "approved transfer", True)
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(self.report()["F-001"]["provider"], "codex")
+        with scheduler.locked(self.root) as state:
+            with self.assertRaises(wt.FactoryError):
+                launcher.validate_plan(old, state)
+        self.assertEqual(self.run_fake(new)["tasks"]["F-001"], "submitted")
+        self.assertIsNone(self.report()["F-001"]["gate2_evidence"])
+        self.assertEqual(self.git(self.repo, "rev-parse", "main"), self.base)
+
+    def test_handoff_reverse_preserves_design_wait(self):
+        self.initialize(self.task("F-001", tier="S"))
+        old, new = self.plan(), self.plan()
+        new["tasks"]["F-001"]["provider"] = "claude"
+        launcher.handoff(self.root, old, new, "F-001", self.base, "approved transfer", True)
+        self.assertEqual(self.report()["F-001"]["readiness"], "design_approval_required")
+        self.assertEqual(self.report()["F-001"]["provider"], "claude")
+
+    def test_handoff_refusals_leave_state_unchanged(self):
+        self.initialize(self.task("F-001", provider="claude"))
+        old, new = self.plan(), self.plan()
+        new["tasks"]["F-001"]["provider"] = "codex"
+        before = (self.root / "state.json").read_bytes()
+
+        def refused(plan, head=self.base, confirmed=True):
+            with self.assertRaises(wt.FactoryError):
+                launcher.handoff(self.root, old, plan, "F-001", head, "approved transfer", confirmed)
+            self.assertEqual((self.root / "state.json").read_bytes(), before)
+
+        refused(new, confirmed=False)
+        refused(new, head="a" * 40)
+        refused(dict(new, max_starts=11))
+        new["tasks"]["F-001"]["instruction"] = "different task"
+        refused(new)
+        new["tasks"]["F-001"]["instruction"] = old["tasks"]["F-001"]["instruction"]
+        (self.root / "nightly").mkdir(mode=0o700)
+        (self.root / "nightly/approval.json").write_text("{}")
+        refused(new)
+        (self.root / "nightly/paused").touch()
+        self.claim()
+        before = (self.root / "state.json").read_bytes()
+        refused(new)
+
+    def test_handoff_dirty_or_changed_checkpoint_refused(self):
+        self.initialize(self.task("F-001", provider="claude"))
+        old, new = self.plan(), self.plan()
+        self.run_fake(old, {"F-001": "blocked"})
+        new["tasks"]["F-001"].update(provider="codex", resume_evidence="stopped and inspected")
+        path = Path(self.report()["F-001"]["worktree"])
+        source = path / "src/a.txt"
+        source.write_text("dirty")
+        with self.assertRaises(wt.FactoryError):
+            launcher.handoff(self.root, old, new, "F-001", self.base, "approval", True)
+        source.write_text("base\n")
+        launcher.handoff(self.root, old, new, "F-001", self.base, "approval", True)
+        source.write_text("later edit")
+        self.git(path, "commit", "-am", "later edit")
+        with scheduler.locked(self.root) as state, self.assertRaisesRegex(wt.FactoryError, "checkpoint changed"):
+            scheduler.resume(self.root, state, "F-001", "resume")
+
     def test_parallel_checkpoints_and_no_main_change(self):
         self.initialize(self.task("F-001"), self.task("F-002", ("src/b.txt",), provider="claude"))
         r = self.run_fake(self.plan())

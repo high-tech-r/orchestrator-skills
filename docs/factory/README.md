@@ -12,7 +12,7 @@ Existing Orchestrator-skills stay authoritative; this extension can be invoked b
 - Use a separate trusted OS user/account for sensitive jobs. The subprocess sandbox is read-only but not a guarantee against all reads; never expose customer secrets or unapproved material to an agent. The snapshot directory is **not** a security sandbox.
 - Disable paid additional usage/automatic credit purchasing in the account as appropriate. The wrapper strips API credentials and custom endpoint environment variables, checks login mode, uses the OpenAI provider and forces ChatGPT login, and neither retries nor falls back to a different provider. This does not control server-side billing, credits, managed settings, or the behavior of a compromised CLI.
 - User config is disabled for review to avoid arbitrary user-configured MCP servers. A fresh temporary directory avoids repository-local instructions/MCP; the user's existing exec rules and managed restrictions remain in force. A permission/sandbox failure must be surfaced rather than bypassed.
-- The development environment reported Codex CLI 0.172.0-alpha.2 and ChatGPT login. Live synthetic review did not complete successfully (CLI exit 1); WSL2 and Claude Code are unverified. No paid API was invoked. Built-in images via non-interactive CLI are not verified.
+- WSL2 with Codex CLI 0.180.0 and ChatGPT login returned structured findings and a separate advisory pass on synthetic inputs. A third review failed for an undetermined reason. Claude Code model execution and built-in images remain unverified.
 
 Official references (2026-12-29): [non-interactive](https://learn.chatgpt.com/docs/non-interactive-mode), [authentication](https://learn.chatgpt.com/docs/auth), [image generation](https://learn.chatgpt.com/docs/image-generation), [Claude -p](https://code.claude.com/docs/en/headless).
 
@@ -71,7 +71,7 @@ Phase 3 starts/monitors/stops native Claude Code and Codex CLI processes, preser
 
 ## Docker execution backend
 
-Phase 4 adds an optional Docker backend for WSL2: isolated tracked-file snapshots, dedicated provider account volumes, fixed container limits, actual container stop, and scoped import after confirmed exit. See [Docker setup and smoke test](docker.md). Native worker and Docker runtime acceptance are still unverified.
+Phase 4 adds an optional Docker backend for WSL2: isolated tracked-file snapshots, dedicated provider account volumes, fixed container limits, actual container stop, and scoped import after confirmed exit. See [Docker setup and smoke test](docker.md). Offline Docker isolation, unauthenticated refusal and container stop were verified on WSL2. Authenticated worker writes remain unverified.
 
 ## Nightly operation and morning reports
 
@@ -112,4 +112,4 @@ Phase 11 adds an independent Japanese local Web dashboard, authenticated read-on
 | R5 | Review queue defers generation and implementation; dedicated adapters remain opt-in | queue deferral tests |
 | R6 | No changes to existing hooks, gates, or default pipeline | separate opt-in files and README link |
 
-Design check: schema and adapter agree; no new dependencies; no existing authority is overridden. Integration status: unit tests passed; live CLI failed in development environment; user WSL2 acceptance still pending. Gate 3 remains optional/advisory. For the next phase, test a real snapshot on WSL2, verify built-in image and sound output through subscription-authenticated Codex without paid fallback, and validate the bounded worker launcher in a separately isolated operator-managed environment before enabling unattended writes. 
+Gate 3 remains optional and advisory. WSL2 testing covered synthetic host reviews and offline Docker checks. See the full repository's docs/factory/phase12.md for observations and outstanding tests. Authenticated worker acceptance, including isolation and permission checks, is still required before enabling unattended writes.

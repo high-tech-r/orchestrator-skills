@@ -90,6 +90,23 @@ class BridgeTests(unittest.TestCase):
         self.output = {**PASS, "verdict": "changes_requested"}
         self.assertEqual(self.review()["status"], "failed")
 
+    def test_review_diagnostics_do_not_leak_payload(self):
+        self.output = {**PASS, "summary": "private-content", "verdict": "changes_requested"}
+        failure = self.review()
+        self.assertIn("changes requested without findings", failure["detail"])
+        self.assertNotIn("private-content", json.dumps(failure))
+        self.assertEqual(len(self.commands), 2)
+
+    def test_invalid_json_is_distinct_from_io_failure(self):
+        with patch.object(Path, "read_text", return_value="private-content"):
+            invalid = self.review()
+        with patch.object(Path, "read_text", side_effect=OSError(5, "private-content")):
+            io = self.review()
+        self.assertIn("UTF-8 JSON", invalid["detail"])
+        self.assertIn("errno 5", io["detail"])
+        self.assertNotIn("private-content", json.dumps([invalid, io]))
+        self.assertEqual(len(self.commands), 4)
+
     def test_inconclusive_is_not_gate_pass(self):
         self.output = {**PASS, "verdict": "inconclusive"}
         output = self.review()
