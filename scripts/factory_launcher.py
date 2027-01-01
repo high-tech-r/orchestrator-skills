@@ -249,7 +249,9 @@ def prompt(claim, task, item):
         "access is unavailable. No secrets in output. The coordinator has already verified the checkpoint. "
         "An isolated workspace has no usable Git metadata by design; that alone is not a reason for blocked.\n"
         + ("Create and change files only with the Write and Edit tools, never with shell redirection or heredocs, "
-           "and run one short command per Bash call. Any denied call blocks the whole result, even if you "
+           "and run one short command per Bash call. Never write outside the workspace, including /tmp, "
+           "and create no scratch files: run extra checks as short `python3 -c` commands or as tests in an "
+           "allowed path. Any denied call blocks the whole result, even if you "
            "recover from it.\n" if task["provider"] == "claude" else "")
         + json.dumps({"feature": claim["id"], "base": claim["base"], "checkpoint": claim.get("head", claim["base"]),
                       "paths": task["paths"], "gate1_evidence": task["gate1_evidence"],

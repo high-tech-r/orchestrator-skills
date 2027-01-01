@@ -321,6 +321,7 @@ class LauncherTests(unittest.TestCase):
             text = launcher.prompt({"id": "F-001", "base": "0" * 40}, task, item)
             self.assertIn("no usable Git metadata by design", text)
             self.assertEqual("Write and Edit tools" in text, provider == "claude")
+            self.assertEqual("Never write outside the workspace" in text, provider == "claude")
             self.assertEqual(json.loads(text.splitlines()[-1])["feature"], "F-001")
 
     def test_closed_terminal_and_kill_stop_workers_normally(self):
