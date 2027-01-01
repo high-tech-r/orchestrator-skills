@@ -41,11 +41,11 @@ python3 -m unittest discover -s tests
 docker --host unix:///var/run/docker.sock version --format '{{.Server.Version}}'
 ```
 
-テストは1分ほどで、最後に `OK` と出ます。
+テストは1〜4分ほどで、最後に `OK` と出ます。
 
 ## 2. ワーカーのイメージを作る
 
-下の版で動作を確かめています。別の版にすると、手順3の `probe` が通らないことがあります。
+下の版で動作を確かめています。別の版にすると、手順3の `probe` が通らないことがあります。初回は5〜10分かかり、最後に `"status": "passed"` と出ます。
 
 ```bash
 BASE_IMAGE='node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202'
@@ -205,7 +205,9 @@ python3 scripts/factory_scheduler.py --root "$ROOT" report
 | `no name set for network` など、値が空のエラー | 途中でターミナルを開き直した。下の手順で値を入れ直す |
 | PC の再起動のあとで動かない | 中継は自動で戻らない。`factory_egress.py` を `down`、`up`、`probe` の順に実行する |
 | `launch_rejected` | 中継、イメージ、作業フォルダの状態が承認した設定とちがう |
-| `provider_held`・ログインのエラー | ログインが切れたか、利用枠を使い切った。別の AI や有料の枠には自動で切り替えない |
+| `cli_failed` | `$ROOT/runs/<run_id>/F-001/` の `stderr.log` と `stdout.log` に理由がある。`Subscription login not confirmed` なら、手順4のログインがまだか、切れている |
+| `provider_held` | 同じ AI が先に失敗したので、残りの作業を始めなかった。利用枠を使い切ったときなど。別の AI や有料の枠には自動で切り替えない |
+| `egress_changed` | 実行中に、中継やネットワークの状態が変わった。**同じネットワークで `run` を2つ同時に動かしても、この理由で両方止まる**。同時に進めたい作業は、1つの計画にまとめて `max_parallel` を上げる |
 | `honesty_review_required` | AI が、エラーを無視するコードを足した疑い。何も取り込まれていない → [docker.md](docker.md) |
 | `blocked` | AI が「進められない」と報告したか、検査で止まった |
 
