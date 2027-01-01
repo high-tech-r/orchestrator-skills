@@ -1,6 +1,6 @@
 # AI Orchestrator — 一人SIerフレームワーク
 
-> **Experimental: Software Factory (opt-in)** — 外部AIの独立レビュー、承認待ちの依存関係分離、夜間バッチ、機能別 Git worktree の拡張機能（試用版）。はじめ方は [getting-started.md](docs/factory/getting-started.md)、全体の説明は [docs/factory/README.md](docs/factory/README.md)。既存のパイプラインや権限設定は変更しません。
+> **試用版 [v0.1.0](https://github.com/high-tech-r/orchestrator-skills/releases/tag/v0.1.0) を公開しています。** 隔離した環境の AI に作業を任せる拡張機能「[Software Factory](#software-factory試用版任意)」も試せます。
 
 **Claude Code だけで「設計 → 実装 → テスト → チェック」の開発パイプラインを回す、AIオーケストレーションのフレームワークです。**
 
@@ -26,6 +26,7 @@
 - **auto mode 前提の自走と停止点** — Claude Code の auto mode を正とし、Tier（S/A/B/C/D）が「人が立ち止まる地点」を決める（S: 設計承認＋マージ前／A: マージ前／B 以下: 後追いレビュー・滞留上限つき）
 - **ステークホルダー向け説明資料も自動生成** — 品質レポート・セキュリティ証跡・設計サマリー・プレゼン用スライド（[Gamma](https://gamma.app) 取り込み → PPT/PDF 化対応）を納品・報告・合意形成のときに一括生成（[詳細](#納品ドキュメントステークホルダーへの説明gamma対応)）
 - **レベル2セキュリティ同梱（無料ツールのみ）** — シークレット/SCA/SAST/ライセンス/DASTをCIの品質ゲートとして接続（[詳細](#セキュリティレベル2--無料ツールのみ)）
+- **AI に作業を任せる拡張機能（試用版・任意）** — 承認した作業を、隔離した Docker コンテナの Codex や Claude Code に任せ、差分だけを受け取る（[詳細](#software-factory試用版任意)）
 
 ### 誰のためか
 
@@ -276,6 +277,31 @@ templates/scheduled-audit.yml  →  .github/workflows/scheduled-audit.yml
 
 以下は各トピックの詳細です。
 
+## Software Factory（試用版・任意）
+
+承認した作業を、**隔離した Docker コンテナの中の Codex や Claude Code に任せ、差分を受け取る**拡張機能です。使わなければ、本体の動きは何も変わりません。
+
+1. 人が、任せる作業と、変えてよいファイルを決めて承認する
+2. AI がコンテナの中で作業する。つながる先は、許可した相手だけ
+3. 決めたファイルの変更だけが、作業ごとのブランチに届く
+4. 人（または Claude Code）が差分を読み、テストを流し、合流するか決める
+
+**テストの合格やマージは自動で決めません。** `submitted` は「提出された」の意味で、合格ではありません。
+
+| 項目 | 内容 |
+|---|---|
+| 必要なもの | WSL2 または Linux、Docker、Python 3.10 以上、ChatGPT または Claude の定額プラン（API キーは使わない） |
+| 動作を確かめた環境 | WSL2（Ubuntu）のみ。別の PC や WSL2 以外の Linux は未確認。macOS は対象外 |
+| Codex | 練習と、実際のプロジェクトの作業で成功 |
+| Claude Code | 練習で成功。**フックのあるプロジェクト（本フレームワークを丸ごと導入したものを含む）では起動しない** |
+| 夜間運転 | お試し。短い自動開始を1回確認。数時間の連続運転や、利用枠を使い切ったときは未確認 |
+| 素材、リリース、配備、インフラ、監視のモジュール | 実際の外部サービスでは未確認 |
+
+- **はじめ方**: [docs/factory/getting-started.md](docs/factory/getting-started.md) — 導入から練習、片付けまでを1本の手順で試せます
+- 全体の説明: [docs/factory/README.md](docs/factory/README.md) ／ 試験の記録: [docs/factory/live-verification.md](docs/factory/live-verification.md)
+
+うまく動かなかったときは、[Issue](https://github.com/high-tech-r/orchestrator-skills/issues) で教えてください。ログインの情報や、プロジェクトの中身は書かないでください。
+
 ## セッション再開
 
 中断しても、次回 Claude Code 起動時に:
@@ -320,7 +346,8 @@ orchestrator-skills/
 │       │   └── lens-rubric.md       # 観点ラブリック L1〜L9（サブエージェントに全文貼付）
 │       ├── security-report/SKILL.md # ステークホルダー向けセキュリティ証跡（オンデマンド）
 │       ├── quality-report/SKILL.md  # ステークホルダー向け品質レポート（オンデマンド）
-│       └── delivery/SKILL.md        # 納品ドキュメント一式の集約（オンデマンド）
+│       ├── delivery/SKILL.md        # 納品ドキュメント一式の集約（オンデマンド）
+│       └── factory-*/ ほか          # Software Factory 用（試用版・任意）
 ├── .github/
 │   ├── workflows/
 │   │   ├── security.yml             # レベル2セキュリティCI（品質ゲート）
@@ -341,7 +368,11 @@ orchestrator-skills/
 │   ├── analyze_l1.py                # 観測レシート → allow-list 昇格候補の抽出
 │   ├── apply_posture.py             # 既存PJへの権限ポスチャ導入（温存マージ・冪等・--posture / --set-user-default-mode）
 │   ├── backlog.py                   # プロダクトバックログ（docs/backlog.html）の生成・更新 CLI
-│   └── verify_permission_hooks.py   # フック一式の検証ハーネス（保守者向け・auto mode 共存を含む）
+│   ├── verify_permission_hooks.py   # フック一式の検証ハーネス（保守者向け・auto mode 共存を含む）
+│   └── factory_*.py                 # Software Factory（試用版・任意）
+├── docker/factory/                  # Software Factory のワーカー用イメージ
+├── web/factory/                     # Software Factory の確認画面（任意）
+├── tests/                           # Software Factory の自動テスト
 ├── .pre-commit-config.yaml          # Gitleaks等のコミット前フック
 ├── .gitleaks.toml                   # シークレットスキャンのルール
 ├── .zap/rules.tsv                   # ZAP誤検知の抑制ルール
@@ -350,6 +381,7 @@ orchestrator-skills/
 │   ├── security/
 │   │   ├── LEVEL2_SECURITY.md       # セキュリティ構成の解説・手順
 │   │   └── PERMISSION_POSTURE.md    # 権限ポスチャ（auto mode を正とする4ポスチャ + 常時 deny フロア）
+│   ├── factory/                     # Software Factory の説明（はじめ方は getting-started.md）
 │   └── delivery/README.md           # 納品ドキュメントフォルダの規約
 ├── SECURITY.md                      # ステークホルダー向けセキュリティ説明書
 ├── example_requirements.yaml        # テスト用要件サンプル
