@@ -36,7 +36,7 @@ python3 scripts/backlog.py validate
 - 既存プロジェクトに `docs/backlog.md` があれば `python3 scripts/backlog.py import-md docs/backlog.md --project "案件名"`
   で一度だけ移行し、**旧 Markdown は削除**する（二重帳簿にしない）。
 - `scripts/backlog.py` / `templates/backlog/backlog.html` が無いプロジェクトでは、フレームワークから両方をコピーする
-  （README「既存プロジェクトに組み込む」A）。テンプレートを更新したら `backlog.py render` で既存バックログに反映する。
+  （docs/installation.md「既存プロジェクトに組み込む」A）。テンプレートを更新したら `backlog.py render` で既存バックログに反映する。
 
 ### 2. `.orchestrator/project_status.yaml` を作成
 
