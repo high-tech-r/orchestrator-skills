@@ -1,6 +1,9 @@
 # Software Factory — Phases 1–11 (experimental, opt-in)
 
-Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. Phase 2 adds real feature worktree provisioning, a durable dependency/approval coordinator and a mechanical PCM WAV validation gate. Phase 3 adds a bounded, opt-in CLI worker supervisor for trusted, separately isolated execution; real provider write access has not yet been validated. No production deployment.
+> **はじめての方は [getting-started.md](getting-started.md)（日本語）へ。** 練習用のプロジェクトで、導入から結果の確認までを1本の手順で試せます。
+> New here? Start with [getting-started.md](getting-started.md) (Japanese). This page is the reference.
+
+Existing Orchestrator-skills stay authoritative; this extension can be invoked by Claude Code or Codex. Phase 1 is a read-only delegated-review adapter and a bounded review queue. Phase 2 adds real feature worktree provisioning, a durable dependency/approval coordinator and a mechanical PCM WAV validation gate. Phase 3 adds a bounded, opt-in CLI worker supervisor for trusted, separately isolated execution. Real workers have been run only with the Docker backend (see [live-verification.md](live-verification.md)). No production deployment.
 
 ## Optional module selection
 
@@ -12,7 +15,7 @@ Existing Orchestrator-skills stay authoritative; this extension can be invoked b
 - Use a separate trusted OS user/account for sensitive jobs. The subprocess sandbox is read-only but not a guarantee against all reads; never expose customer secrets or unapproved material to an agent. The snapshot directory is **not** a security sandbox.
 - Disable paid additional usage/automatic credit purchasing in the account as appropriate. The wrapper strips API credentials and custom endpoint environment variables, checks login mode, uses the OpenAI provider and forces ChatGPT login, and neither retries nor falls back to a different provider. This does not control server-side billing, credits, managed settings, or the behavior of a compromised CLI.
 - User config is disabled for review to avoid arbitrary user-configured MCP servers. A fresh temporary directory avoids repository-local instructions/MCP; the user's existing exec rules and managed restrictions remain in force. A permission/sandbox failure must be surfaced rather than bypassed.
-- WSL2 with Codex CLI 0.180.0 and ChatGPT login returned structured findings and a separate advisory pass on synthetic inputs. A third review failed for an undetermined reason. Claude Code model execution and built-in images remain unverified.
+- WSL2 with Codex CLI 0.180.0 and ChatGPT login returned structured findings and a separate advisory pass on synthetic inputs. A third review failed for an undetermined reason. Built-in images remain unverified.
 
 Official references (2026-12-29): [non-interactive](https://learn.chatgpt.com/docs/non-interactive-mode), [authentication](https://learn.chatgpt.com/docs/auth), [image generation](https://learn.chatgpt.com/docs/image-generation), [Claude -p](https://code.claude.com/docs/en/headless).
 
@@ -71,11 +74,11 @@ Phase 3 starts/monitors/stops native Claude Code and Codex CLI processes, preser
 
 ## Docker execution backend
 
-Phase 4 adds an optional Docker backend for WSL2: isolated tracked-file snapshots, dedicated provider account volumes, fixed container limits, actual container stop, and scoped import after confirmed exit. See [Docker setup and smoke test](docker.md). Offline Docker isolation, unauthenticated refusal and container stop were verified on WSL2. Authenticated worker writes remain unverified.
+Phase 4 adds an optional Docker backend for WSL2: isolated tracked-file snapshots, dedicated provider account volumes, fixed container limits, actual container stop, and scoped import after confirmed exit. See [Docker setup and smoke test](docker.md). On WSL2, real Codex and Claude workers completed practice tasks, also in parallel, and Codex completed tasks in a real project.
 
 ## Nightly operation and morning reports
 
-Phase 5 adds a bounded, operator-armed nightly scheduler, duplicate protection, pause, provider holds across approved nights, private morning Markdown/JSON reports and optional WSL2 user-systemd timer templates. See [nightly operation](nightly.md). Actual Docker and timer acceptance remain required.
+Phase 5 adds a bounded, operator-armed nightly scheduler, duplicate protection, pause, provider holds across approved nights, private morning Markdown/JSON reports and optional WSL2 user-systemd timer templates. See [nightly operation](nightly.md). Batches started by hand were tested; starts by the timer, runs of several hours and an exhausted allowance were not.
 
 ## Multimedia assets
 
@@ -112,4 +115,4 @@ Phase 11 adds an independent Japanese local Web dashboard, authenticated read-on
 | R5 | Review queue defers generation and implementation; dedicated adapters remain opt-in | queue deferral tests |
 | R6 | No changes to existing hooks, gates, or default pipeline | separate opt-in files and README link |
 
-Gate 3 remains optional and advisory. WSL2 testing covered synthetic host reviews and offline Docker checks. See the full repository's docs/factory/phase12.md for observations and outstanding tests. Authenticated worker acceptance, including isolation and permission checks, is still required before enabling unattended writes.
+Gate 3 remains optional and advisory. Results and outstanding tests: [live-verification.md](live-verification.md) and [phase12.md](phase12.md), in the full repository. Each installation still needs its own acceptance before unattended writes.

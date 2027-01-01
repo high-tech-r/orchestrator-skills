@@ -82,7 +82,7 @@ reconcile leases; never assume expiry stopped a worker.
 
 On a running WSL2 distribution with systemd user session, copy the two
 templates from templates/factory/systemd after operator acceptance. Example
-instance is yumewan; one instance per factory root. EnvironmentFile must use
+instance is sample; one instance per factory root. EnvironmentFile must use
 absolute canonical Linux paths, no shell substitutions. Do not put secrets
 in it. The service runs as the current user, not root.
 
@@ -91,17 +91,17 @@ mkdir -p "$HOME/.config/systemd/user" "$HOME/.config/orchestrator-factory"
 cp templates/factory/systemd/factory-nightly@.service "$HOME/.config/systemd/user/"
 cp templates/factory/systemd/factory-nightly@.timer "$HOME/.config/systemd/user/"
 # Edit the file below with your actual absolute paths.
-cat > "$HOME/.config/orchestrator-factory/yumewan.env" <<'ENV'
+cat > "$HOME/.config/orchestrator-factory/sample.env" <<'ENV'
 FACTORY_SCRIPT=/home/YOUR_USER/projects/orchestrator-skills/scripts/factory_nightly.py
-FACTORY_ROOT=/home/YOUR_USER/factory-yumewan
+FACTORY_ROOT=/home/YOUR_USER/factory-sample
 ENV
-chmod 600 "$HOME/.config/orchestrator-factory/yumewan.env"
+chmod 600 "$HOME/.config/orchestrator-factory/sample.env"
 systemd-analyze calendar '*-*-* *:00/5:00'
 systemctl --user daemon-reload
 # Enable only after reviewing the configuration and actual Docker acceptance.
-systemctl --user enable --now factory-nightly@yumewan.timer
-systemctl --user list-timers factory-nightly@yumewan.timer
-journalctl --user -u factory-nightly@yumewan.service
+systemctl --user enable --now factory-nightly@sample.timer
+systemctl --user list-timers factory-nightly@sample.timer
+journalctl --user -u factory-nightly@sample.service
 ```
 
 The timer checks every five minutes; the Python schedule enforces timezone,
@@ -110,7 +110,7 @@ No persistent catch-up, restarts or permission elevation. A concurrent manual
 launcher produces a visible lock refusal. To disable future kicks:
 ```bash
 python3 scripts/factory_nightly.py --root "$ROOT" pause
-systemctl --user disable --now factory-nightly@yumewan.timer
+systemctl --user disable --now factory-nightly@sample.timer
 ```
 Wait for the active batch to stop; inspect receipts and actual containers.
 Stopping the timer alone does not stop an active service. If stopping the

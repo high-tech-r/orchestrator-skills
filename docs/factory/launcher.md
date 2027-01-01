@@ -87,7 +87,7 @@ supervisor polling limits, not a precise hard real-time bound; auth, Git,
 process shutdown and OS scheduling may add latency.
 
 ```bash
-ROOT="$HOME/factory-yumewan"
+ROOT="$HOME/factory-sample"
 python3 scripts/factory_launcher.py --root "$ROOT" run \
   --plan /absolute/approved-launch.json \
   --isolated-environment-confirmed --subscription-only-confirmed
@@ -167,9 +167,9 @@ separate gate review.
 Tests use real temporary Git repositories and fake CLI subprocesses: independent
 progress, login failure, provider hold, timeout, stop, resume, disallowed paths,
 Tier S, max review reservations, exclusive supervisor, plan drift, structured
-receipts. The developer environment's Codex CLI help/login were checked; native
-write invocation, Claude login/result compatibility and real WSL2 integration
-are **not yet verified**. First do a harmless one-feature smoke test with each
+receipts. With the Docker backend, real Codex and Claude workers have completed
+tasks on WSL2 (see [live-verification.md](live-verification.md)). Native workers,
+without Docker, are **not yet verified** for writes. First do a harmless one-feature smoke test with each
 provider in a disposable environment, then two independent features; verify
 actual billing, permission deny, clean scope, stopping, output and Gate 2.
 Nightly scheduling/boot persistence and integration with the central backlog

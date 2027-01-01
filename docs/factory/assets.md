@@ -149,7 +149,7 @@ Candidate attempts are bounded; private store is not disk-quota enforced.
 
 Tested with real temporary Git repositories and synthetic non-musical PNG/WAV
 fixtures, no subscription calls or new project assets. User WSL2/Docker
-acceptance, actual UI download formats, headless generation and downstream
-Yumewan integration remain unverified. Future automatic adapters must use a
+acceptance, actual UI download formats, headless generation and integration
+into a real project remain unverified. Future automatic adapters must use a
 verified subscription-native interface, same spec/receipt gate and no API
 fallback. Do not scrape private endpoints or bypass account limits.

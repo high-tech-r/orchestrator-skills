@@ -1,6 +1,6 @@
 # AI Orchestrator — 一人SIerフレームワーク
 
-> **Experimental: Software Factory (opt-in)** — 外部AIの独立レビュー、承認待ちの依存関係分離、夜間バッチ、機能別 Git worktree の拡張設計は [docs/factory/README.md](docs/factory/README.md) を参照。既存のパイプラインや権限設定は変更しません。
+> **Experimental: Software Factory (opt-in)** — 外部AIの独立レビュー、承認待ちの依存関係分離、夜間バッチ、機能別 Git worktree の拡張機能（試用版）。はじめ方は [getting-started.md](docs/factory/getting-started.md)、全体の説明は [docs/factory/README.md](docs/factory/README.md)。既存のパイプラインや権限設定は変更しません。
 
 **Claude Code だけで「設計 → 実装 → テスト → チェック」の開発パイプラインを回す、AIオーケストレーションのフレームワークです。**
 

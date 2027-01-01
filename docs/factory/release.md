@@ -55,8 +55,8 @@ Do not add release promotion, production credentials, App Store submission or `G
 From trusted framework checkout, choose a new absolute root outside any repository, worker mount, Git metadata and existing factory state. Prepare private plan from `templates/factory/release-plan.example.json`. Android sets `platform=android` and `workflow_id=factory-android-internal`. Calculate the workflow hash with `git show "$SHA:codemagic.yaml" | sha256sum` (use a valid full SHA and check the Git command actually succeeded; `set -o pipefail`). The release tag is `factory-release/...` and must already exist locally and on approved GitHub origin, pointing at the approved commit. The manager only reads Git; it verifies clean checkout, origin, local and remote peeled tag SHA, and workflow digest before API calls. This does not prove remote tag protection or Codemagic repository association—operator must verify both. API/build-time pin guard is defense in depth, not a substitute for protection of workflow itself.
 
 ```bash
-R="$HOME/private-release-yumewan-ios"   # distinct for each app/platform
-P="$HOME/projects/yumewan"              # trusted clean release checkout
+R="$HOME/private-release-sample-ios"   # distinct for each app/platform
+P="$HOME/projects/sample-app"           # trusted clean release checkout
 python3 scripts/factory_release.py --root "$R" init --plan /absolute/reviewed-plan.json
 # Later releases in the SAME ledger: prepare --plan /absolute/next-reviewed-plan.json
 python3 scripts/factory_release.py --root "$R" report
@@ -99,7 +99,7 @@ Production approval is a handoff, not a publishing API or proof of store accepta
 
 ## Nightly and existing skills
 
-Existing requirements/design/test/consistency/review skills remain authoritative. Nightly workers cannot create release authorization. Once actual WSL/Docker/CLI and Codemagic acceptance is complete, a trusted release operator may separately schedule a **specific, pre-approved** `start` followed by periodic `poll`; the 24-hour approval, single writer, one dispatch and no duplicate enforce the bounds. No timer or CI is installed by this phase; no automatic merge or automatic release based on morning reports. Human production promotion remains mandatory. Review release `report` alongside the existing morning report. Existing Yumewan trial pins the previous framework commit, so do not silently update it; review and repin separately when ready. This phase also applies to PrintBuddy and ChampGrow after app-specific verification.
+Existing requirements/design/test/consistency/review skills remain authoritative. Nightly workers cannot create release authorization. Once actual WSL/Docker/CLI and Codemagic acceptance is complete, a trusted release operator may separately schedule a **specific, pre-approved** `start` followed by periodic `poll`; the 24-hour approval, single writer, one dispatch and no duplicate enforce the bounds. No timer or CI is installed by this phase; no automatic merge or automatic release based on morning reports. Human production promotion remains mandatory. Review release `report` alongside the existing morning report. If a project pins an earlier framework commit, do not silently update it; review and repin separately. Each app needs its own verification.
 
 ## Acceptance and limitations
 

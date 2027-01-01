@@ -55,7 +55,7 @@ is the only exit and tunnels HTTPS to exact approved hosts on port 443. The
 backend refuses to start workers if the proxy is missing or differs from the
 approved configuration. One namespace per factory, no reuse across factories.
 ```bash
-NS=yumewan
+NS=sample
 NETWORK="factory-$NS-in"
 OUTBOUND="factory-$NS-out"
 docker network create --internal --label "factory.namespace=$NS" \
@@ -95,8 +95,8 @@ internal network only. A change stops the worker and blocks the task
 The proxy does not restart after a reboot; run `down` and `up` again.
 The two hosts above were enough for Codex login and one small task. Refused
 ab.chatgpt.com (telemetry) and *.oaiusercontent.com (purpose unknown) were not
-needed. Add a host only after a refusal in `log` and operator review. Claude hosts are not
-yet determined.
+needed. Claude workers also need api.anthropic.com and platform.claude.com. Add any
+other host only after a refusal in `log` and operator review.
 
 ### Swallowed-error check before import
 
@@ -284,8 +284,9 @@ stopping a running sleep container. The image creates CODEX_HOME with mode
 0700 for initial volume population. Existing populated volumes are not
 modified by a rebuild. Check ownership separately before login.
 On 2026-12-31 one real Codex worker passed stop, resume, scoped import and
-unchanged main (see [phase12.md](phase12.md)). Claude workers and parallel
-provider operation remain pending. Automated tests use real
+unchanged main (see [phase12.md](phase12.md)). On 2027-01-01 a Claude worker and a
+parallel Codex/Claude run passed in a practice repository, and Codex workers had
+completed tasks in a real one (see [live-verification.md](live-verification.md)). Automated tests use real
 local Git repositories and fake Docker transport, no accounts/network.
 
 References: [Docker run flags](https://docs.docker.com/reference/cli/docker/container/run/),

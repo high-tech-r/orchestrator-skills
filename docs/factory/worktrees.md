@@ -41,8 +41,8 @@ The operator prepares an immutable-in-practice approved manifest (not generated 
 Paths are case-sensitive literal repository-relative paths or directory prefixes, not globs. Locks compare path prefixes case-insensitively. Resources are explicit lock names (e.g. the single shared Windows Android build copy). Shared dependency/lock files or build resources need declared overlapping path/resource locks. Sensitive paths, central state, permission settings and workflows are excluded from this POC's committed-change scope; use a separately approved workflow for such modifications. Manifest order is the stable scheduling priority; dependencies point to earlier IDs. Max 50 tasks, parallel cap 1–8, per-command Git timeout 60s.
 
 ```bash
-ROOT="$HOME/factory-yumewan"
-REPO="$HOME/projects/yumewan"
+ROOT="$HOME/factory-sample"
+REPO="$HOME/projects/sample-app"
 python3 scripts/factory_scheduler.py --root "$ROOT" init --repo "$REPO" --manifest /absolute/approved-features.json
 python3 scripts/factory_scheduler.py --root "$ROOT" report
 python3 scripts/factory_scheduler.py --root "$ROOT" claim
