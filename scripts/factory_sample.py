@@ -49,7 +49,15 @@ Add `remaining(used: int) -> int` to `src/slots.py`.
 - Raises `ValueError` when `used` is negative or greater than `CAPACITY`.
 - `tests/test_slots.py` already describes this behaviour. Do not change it.
 """,
-    EVIDENCE: "# F-001 Gate 1 (practice data)\n\nSample evidence for the practice project only. No real review took place.\n",
+    EVIDENCE: """# F-001 Gate 1 (practice project)
+
+Result: accepted for this throwaway practice project.
+
+- Scope of this check: the design, the allowed path and `tests/test_slots.py` agree, and an
+  implementation that follows the design passes those tests. The Factory's own test suite checks this.
+- Nobody reviewed this generated copy separately, and this project does not require it.
+  Do not reuse this file as evidence for real work.
+""",
 }
 INSTRUCTION = (
     f"Read docs/design/{TASK}.md and implement exactly that in src/slots.py. "

@@ -168,7 +168,7 @@ pause, wall-clock cutoff, provider holds and failed attempts across nights,
 incomplete receipts, no approval bypass and report correctness.
 On WSL2, batches started by hand and one batch started by cron ran with real Codex
 workers in practice repositories (see [live-verification.md](live-verification.md)).
-The systemd timer, sleep/wake behavior, runs of several hours, an exhausted allowance
+The systemd timer, sleep/wake behavior, nightly (`tick`) runs of several hours, an exhausted allowance
 and several consecutive nights remain unverified. Verify each before relying on it.
 
 Phase 6 adds private asset status summaries to morning receipts when an asset store exists. Asset generation is not launched by the nightly timer. Do not include asset features in a coding plan; dependent code tasks wait for accepted and repinned asset checkpoints. See [assets.md](assets.md).

@@ -132,7 +132,8 @@ scheduler block/resume. Do not clear locks or kill arbitrary PIDs automatically.
   Claude reaching its turn limit ends only that task (`turn_limit`). A worker
   can report provider_unavailable or blocked. No guessing quota-reset times.
 - Only schema-valid ready result with successful CLI execution is eligible for
-  checkpoint. Claude permission denials or missing denial receipts block.
+  checkpoint. Any Claude permission denial, even one the worker recovered from, or a
+  missing denial receipt blocks the task (`permission_denied`).
   Coordinator verifies unchanged branch/HEAD/index, allowed tracked/untracked
   regular paths; stages exact paths and commits. Native workers: with the existing
   Git hooks. Docker workers: without them (see docker.md). It then
