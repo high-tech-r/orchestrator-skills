@@ -110,8 +110,7 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(self.git(self.repo,"rev-parse","main"),self.base)
         self.assertEqual((Path(row["worktree"])/"art/test.png").read_bytes(),rgba())
         self.assertEqual(self.claim()["id"],"F-003")
-        with self.assertRaises(wt.FactoryError):
-            assets.publish(self.root,"F-001")
+        self.assertEqual(assets.publish(self.root,"F-001"),receipt)  # repeating changes nothing
 
     def test_asset_not_claimed_by_coding_launcher(self):
         self.setup_assets(dependency=True)

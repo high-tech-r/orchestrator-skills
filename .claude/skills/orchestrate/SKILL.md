@@ -7,6 +7,10 @@
 
 ## プロジェクト初期化
 
+**最初に `.orchestrator/setup.json` を確認する。** 新しいプロジェクトで無ければ、先に `setup-interview` Skill で
+聞き取りをする（目的・予算・ツール・任せたい範囲 → 使うモジュールと、人が準備する環境の一覧）。
+あれば答えを引き継ぎ、同じことを聞き直さない。進行中のプロジェクト（`project_status.yaml` がある）では作業を止めない。
+
 ユーザーから要件を受け取ったら、以下を作成する。
 
 **ファイル配置の原則（厳守）**: 状態管理は `.orchestrator/`、成果物は `docs/` に分ける。
@@ -240,7 +244,8 @@ docs/
 
 ### 5. パイプライン実行
 
-#### Phase 0: 要件定義（対話型）
+#### Phase 0: 聞き取りと要件定義（対話型）
+0. 初回だけ `setup-interview` Skill → `.orchestrator/setup.json` と `docs/setup-plan.md`
 1. `requirements` Skillで要件を整理 → `docs/requirements.md`、承認後に機能一覧を `scripts/backlog.py add` で `docs/backlog.html` に登録
 2. ユーザーが「承認」するまで次に進まない
 3. 未決事項がある場合、設計に進めるものと止めるべきものを区別して報告
@@ -280,5 +285,6 @@ docs/
 3b. `docs/backlog.html` を `python3 scripts/backlog.py list --status 進行中 --status 未着手` で読み、
    人間レビュー待ち（phase=human_review）の件数が上限を超えていないか確認する。
    ユーザーから指示が無ければ、その合意のまま続行する（CLAUDE.md Rule 8/9）。
+3c. `.orchestrator/setup.json` があれば、`docs/setup-plan.md` に残っている準備（`[ ]`）のうち、次の作業に必要なものだけを伝える。
 4. 未解決のイシューがあれば報告
 5. 前回の続きから実行再開

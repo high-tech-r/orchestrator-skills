@@ -64,7 +64,7 @@ def validate_manifest(data: Any) -> dict:
         kind = task.get("kind", "implementation")
         if kind not in ("implementation", "asset"):
             raise FactoryError("Unknown feature kind.")
-        if task["provider"] not in (("chatgpt",) if kind == "asset" else ("claude", "codex")):
+        if task["provider"] not in (("chatgpt", "comfyui", "tripo", "other") if kind == "asset" else ("claude", "codex")):
             raise FactoryError("Unknown provider for feature kind.")
         deps = unique_list(task["depends_on"], wt.feature_id, MAX_TASKS)
         if not set(deps) <= seen:

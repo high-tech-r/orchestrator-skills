@@ -22,6 +22,7 @@ CLAUDE.md            # ★既存に CLAUDE.md があるなら「上書きせず�
 .claude/agents/      # 監査用の専門サブエージェント（honesty-auditor / authz-idor-auditor / contract-checker）。フォルダごと
 .claude/settings.json # 機密ファイルの読み取り禁止 + フックの発火設定。★必須。既存があるなら「上書きせずマージ」
 scripts/analyze_l1.py # 観測レシート → allow-list 候補の抽出（任意・単発実行）
+scripts/factory_setup.py scripts/factory_modules.py # 最初の聞き取りと、モジュールの選択。★必須
 scripts/backlog.py    # プロダクトバックログ（docs/backlog.html）の生成・更新 CLI。★必須
 templates/backlog/    # バックログの HTML テンプレート（UX をフレームワークが担保）。★必須
 ```

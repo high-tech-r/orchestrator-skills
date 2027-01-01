@@ -2,6 +2,7 @@
 
 [README](../README.md) の続きです。導入の手順は [installation.md](installation.md)、Software Factory は [factory/getting-started.md](factory/getting-started.md) にあります。
 
+- [最初の聞き取り](#最初の聞き取り)
 - [開発の進め方](#開発の進め方--アジャイル--ウォーターフォールのハイブリッド)
 - [オンデマンドスキルと自動レイヤー](#オンデマンドスキルと自動レイヤー)
 - [セッション再開](#セッション再開)
@@ -10,6 +11,23 @@
 - [納品ドキュメント](#納品ドキュメントステークホルダーへの説明gamma対応)
 - [ディレクトリ構成](#ディレクトリ構成)
 - [検証ポイント（保守者向け）](#検証ポイントフレームワーク自体の動作確認保守者向け)
+
+## 最初の聞き取り
+
+新しいプロジェクトでは、要件定義の前に AI が質問します（`setup-interview` スキル）。あとから始めたいときは「最初の聞き取りをお願いします」と伝えます。
+
+| 回 | 聞くこと |
+|---|---|
+| 1 | 何をしたいか、何を作るか、今の段階、経験、絵・音・3Dモデルの要否 |
+| 2 | 予算、契約中の AI のプラン、使うツール、素材を作るもの、パソコン、Docker、どこまで任せるか |
+| 3 | 公開先、インフラ、監視、管理画面、期限 |
+
+答えから `scripts/factory_setup.py` が次の2つを作ります。選び方は決まっているので、同じ答えなら同じ計画になります。
+
+- `docs/setup-plan.md` — 使うモジュールと理由、**人が準備すること**、いつも人が行うこと、注意、まだ決まっていないこと
+- `.orchestrator/setup.json` — 同じ内容の機械用の記録。次回からは聞き直さずに引き継ぐ
+
+計画を作っても、導入、契約、ログイン、作業の開始は行われません。答えはリポジトリに残るので、パスワードや顧客の名前は書かないでください。
 
 ## 開発の進め方 — アジャイル × ウォーターフォールのハイブリッド
 
@@ -61,6 +79,7 @@ Gate 2 の後、`review-guide` が機能の Tier（リスク）を自動判定�
 
 | 工程 | Skill | 成果物 |
 |---|---|---|
+| 最初の聞き取り（初回だけ） | `setup-interview` | `docs/setup-plan.md` / `.orchestrator/setup.json` |
 | 0. 要件定義（対話型） | `requirements` | `docs/requirements.md` / `docs/backlog.html`（HTML のみ。`scripts/backlog.py` で更新。任意で顧客確認用スライド `docs/requirements_presentation_*.md`） |
 | 1. パイプライン制御・再開 | `orchestrate` | `.orchestrator/project_status.yaml` |
 | 2. 設計 | `design` | `docs/design/F-XXX.md` |
@@ -145,7 +164,7 @@ Claude Code には **auto mode**（バックグラウンドの分類器が操作
 
 | posture | 誰が自動承認するか | 向いている人 |
 |---|---|---|
-| **auto**（推奨・既定） | Claude Code の auto mode 分類器（フックは allow を出さない） | 一人SIer・通常運用 |
+| **auto**（推奨・既定） | Claude Code の auto mode 分類器（フックは allow を出さない） | 通常の開発 |
 | **conservative** | なし。リポジトリの settings.json に Manual（`defaultMode: "default"`）を書いて全員に強制 | 情報漏洩を防ぎたい企業・慎重派 |
 | **balanced** | フック: 可逆・ローカル・読取専用のみ | auto mode が使えない環境 |
 | **permissive** | フック: deny フロア以外すべて | auto mode が使えない環境でリスク受容 |
@@ -166,7 +185,7 @@ Claude Code には **auto mode**（バックグラウンドの分類器が操作
 
 ## 納品ドキュメント（ステークホルダーへの説明・Gamma対応）
 
-一人SIerがステークホルダー（顧客・発注元・パートナー等）に「何を作り、どう品質・セキュリティを担保したか」を説明するための成果物を、
+ステークホルダー（顧客・発注元・パートナー等）に「何を作り、どう品質・セキュリティを担保したか」を説明するための成果物を、
 **納品・中間報告・合意形成のとき**に `docs/delivery/` へ一括生成できる。パイプライン外の**オンデマンドスキル**として実行する。
 
 ```
@@ -219,6 +238,7 @@ orchestrator-skills/
 │   └── skills/
 │       ├── _shared/
 │       │   └── test-quality-rules.md  # テスト品質ルールの共通真実源
+│       ├── setup-interview/SKILL.md # 最初の聞き取り（使うモジュールと、人が準備すること）
 │       ├── requirements/SKILL.md    # 要件定義（対話型）
 │       ├── orchestrate/SKILL.md     # パイプライン制御・初期化
 │       ├── design/SKILL.md          # 設計書生成
@@ -256,6 +276,7 @@ orchestrator-skills/
 │   ├── apply_posture.py             # 既存PJへの権限ポスチャ導入（温存マージ・冪等・--posture / --set-user-default-mode）
 │   ├── backlog.py                   # プロダクトバックログ（docs/backlog.html）の生成・更新 CLI
 │   ├── verify_permission_hooks.py   # フック一式の検証ハーネス（保守者向け・auto mode 共存を含む）
+│   ├── factory_setup.py             # 最初の聞き取りの質問と、準備の計画の作成
 │   └── factory_*.py                 # Software Factory（試用版・任意）
 ├── docker/factory/                  # Software Factory のワーカー用イメージ
 ├── web/factory/                     # Software Factory の確認画面（任意）
@@ -282,6 +303,7 @@ orchestrator-skills/
 ```
 ├── .orchestrator/
 │   ├── project_status.yaml         # 状態管理（再開地点）
+│   ├── setup.json                  # 最初の聞き取りの答えと、使うモジュール
 │   ├── working-agreement.md        # 作業合意（git役割・ブランチ戦略・その他。初期化で合意し引き継ぐ）
 │   └── permission_posture.json     # 選択した権限ポスチャ（引き継がれる。既定 auto）
 ├── docs/

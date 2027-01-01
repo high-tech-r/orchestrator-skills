@@ -73,7 +73,7 @@ class ControlTest(unittest.TestCase):
         samples={
           "worker":({"run_id":"run-1","status":"running","tasks":{"F-001":"running"}},"running"),
           "nightly":({"night":"2026-12-29","status":"finished","tasks":[]},"finished"),
-          "assets":({"version":1,"records":{"asset-1":{"status":"review_pending","prompt":"secret"}}},"review_pending"),
+          "assets":({"version":1,"records":{"asset-1":{"status":"generating","prompt":"secret"}}},"generating"),
           "release":({"version":1,"releases":{"r1":{"state":"draft","plan":{"platform":"ios"}}}},"draft"),
           "deployment":({"schema":1,"plan":{"id":"d1"},"state":"workflow_succeeded"},"workflow_succeeded"),
           "infrastructure":({"schema":1,"plan":{"id":"i1"},"state":"planned"},"planned")}

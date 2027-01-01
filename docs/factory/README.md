@@ -39,7 +39,7 @@ Avoid per-tool blanket approval and "allow all". Agree once per work batch on **
 |---|---|
 | Read approved files; run tests/lints using pre-agreed fixed commands | Eligible for pre-approval in isolated environment (test runners can execute arbitrary project code; isolation is needed) |
 | External review of exact approved snapshot | Run using this POC; one batch approval, no per-command UI prompts |
-| Generate assets using built-in ChatGPT | Defer until verified, approve references and budget/allowance up front |
+| Generate assets | Run `auto` for an operator-approved asset manifest; paid generators need an approved credit total |
 | Edit approved files in a feature worktree; commit on feature branch | Worktree scheduling and bounded launcher implemented; operator-provided isolation and real CLI acceptance required |
 | Tier S design / S,A merge checkpoints | Human review remains as specified by existing Tier |
 | New secret access, outbound data beyond scope, dependency changes outside approved scope, paid usage, push/merge/deploy | Human checkpoint; no unattended approval |
@@ -82,7 +82,7 @@ Phase 5 adds a bounded, operator-armed nightly scheduler, duplicate protection, 
 
 ## Multimedia assets
 
-Phase 6 implements a private subscription asset request/ingest/review/publish queue for images, original BGM, sound effects, ambience and synthetic narration. Static PNG and existing PCM WAV mechanical checks are separate from visual/listening review. Explicit asset features wait until approved files are submitted, and independent code tasks continue. See [asset pipeline](assets.md) and [audio checks](audio.md). Actual generation/download remains operator-mediated; unverified headless paths and paid API fallback are disabled.
+Phase 6 generates images, sound and 3D models with operator-approved generators (Codex under the ChatGPT subscription, a local ComfyUI, the paid Tripo API, or any program the operator supplies), checks PNG/WAV/GLB files and commits them to the feature's work branch. Files made with other tools can be imported. Look, sound, shape and rights are judged by a person, before publication or before merge as the manifest says. See [asset pipeline](assets.md) and [audio checks](audio.md).
 
 ## Release Manager
 

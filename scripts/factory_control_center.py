@@ -35,7 +35,7 @@ WORKER = TASK | {"finished", "interrupted", "recovery_required", "provider_busy"
                  "log_limit", "checkpoint_or_result_rejected", "honesty_review_required", "honesty_check_unavailable",
                  "import_incomplete", "egress_changed"}
 NIGHTLY = {"starting", "finished", "failed", "recovery_required"}
-ASSET = {"requested", "awaiting_generation", "ingesting", "deferred", "review_pending", "approved", "rejected", "submitted"}
+ASSET = {"requested", "awaiting_generation", "generating", "ingesting", "deferred", "review_pending", "approved", "rejected", "submitted"}
 RELEASE = {"draft", "approved", "starting", "running", "cancel_requested", "start_uncertain",
            "build_finished", "build_failed", "test_verified", "production_approved", "store_submitted", "released", "withdrawn"}
 DEPLOY = {"draft", "approved", "dispatching", "dispatch_uncertain", "running", "cancel_requested",
@@ -136,7 +136,7 @@ def project(kind, data, at):
             id = task["id"]; r = records[id]
             status = enum(r["status"], TASK)
             tier = enum(task["tier"], {"S","A","B","C","D"})
-            provider = enum(task["provider"], {"codex","claude","chatgpt"})
+            provider = enum(task["provider"], {"codex","claude","chatgpt","comfyui","tripo","other"})
             design = status == "pending" and tier == "S" and not r["design_approval"]
             rows.append(row(id, "design_approval_required" if design else status,
                             provider + " / Tier " + tier, design or status == "submitted"))
@@ -151,13 +151,14 @@ def project(kind, data, at):
             raise ControlError("Invalid nightly task list.")
         for t in tasks:
             rows.append(row(t["id"], enum(t["status"], TASK),
-                            enum(t["provider"], {"claude","codex","chatgpt"}), t["status"] == "submitted"))
+                            enum(t["provider"], {"claude","codex","chatgpt","comfyui","tripo","other"}), t["status"] == "submitted"))
     elif kind == "assets":
         if data["version"] != 1:
             raise ControlError("Unsupported asset state.")
         for id, rec in rows_map(data["records"]):
             status = enum(rec["status"], ASSET)
-            rows.append(row(id, status, "asset", status == "review_pending"))
+            unseen = rec.get("human_review_pending") is True
+            rows.append(row(id, status, "asset / not seen by a person" if unseen else "asset", unseen or status == "review_pending"))
     elif kind == "release":
         if data["version"] != 1:
             raise ControlError("Unsupported release state.")

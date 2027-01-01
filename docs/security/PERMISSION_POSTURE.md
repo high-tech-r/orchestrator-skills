@@ -31,7 +31,7 @@
 
 | posture | 誰が自動承認するか | 確認するもの | 向いている人 |
 |---|---|---|---|
-| **auto**（推奨・新規既定） | **Claude Code の auto mode 分類器**。フックは allow を出さない | 分類器が止めたもの・`permissions.ask`・deny フロア | 一人SIer・通常運用（auto mode が使える環境） |
+| **auto**（推奨・新規既定） | **Claude Code の auto mode 分類器**。フックは allow を出さない | 分類器が止めたもの・`permissions.ask`・deny フロア | 通常の開発（auto mode が使える環境） |
 | **conservative** | なし（フックも分類器も使わない運用） | すべて（＝全部 yes を押す） | 企業・情報漏洩防止・慎重派 |
 | **balanced** | フック: 可逆・ローカル・読取専用（`policy.classify()=="auto"`） | それ以外 | auto mode が**使えない**環境で手間を減らしたい |
 | **permissive** | フック: フロア以外すべて（`would_have_asked` を記録） | フロア該当のみ拒否 | auto mode が使えない環境でリスク受容・使い捨てワークツリー |
