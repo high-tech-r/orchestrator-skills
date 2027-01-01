@@ -18,6 +18,9 @@ PROTECTED_NAMES = {".agents", ".mcp.json", "agents.md", "claude.md", ".git", ".g
                    ".gitignore", ".pre-commit-config.yaml", ".zshrc", ".bashrc"}
 
 
+NO_HOOKS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+
+
 class FactoryError(RuntimeError):
     """Expected refusal or failed Git operation; do not turn it into success."""
 
@@ -89,9 +92,12 @@ def canonical_dir(value: str | Path, *, require_exists: bool = True) -> Path:
     return path
 
 
-def git(repo: Path, *args: str, allow_one: bool = False, agent: bool = False) -> bytes | int:
+def git(repo: Path, *args: str, allow_one: bool = False, agent: bool = False,
+        hooks: bool = False) -> bytes | int:
     # Do not inherit GIT_DIR/GIT_WORK_TREE/GIT_CONFIG_* overrides. Existing trusted
-    # repository/user config, hooks and policy remain active, never bypass them.
+    # repository/user config and policy remain active. Project hooks run only where a
+    # caller asks for them: any other command, even `add` or `status`, could otherwise
+    # execute files that an isolated worker has just written.
     env = {k: v for k, v in os.environ.items() if k in {
         "PATH", "HOME", "USER", "LOGNAME", "XDG_CONFIG_HOME", "LANG", "LC_ALL",
     }}
@@ -100,7 +106,7 @@ def git(repo: Path, *args: str, allow_one: bool = False, agent: bool = False) ->
     if agent and "SSH_AUTH_SOCK" in os.environ:
         env["SSH_AUTH_SOCK"] = os.environ["SSH_AUTH_SOCK"]
     try:
-        completed = subprocess.run(["git", "-C", str(repo), *args],
+        completed = subprocess.run(["git", "-C", str(repo), *([] if hooks else NO_HOOKS), *args],
                                    env=env, capture_output=True, timeout=60, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise FactoryError("Git unavailable or timed out.") from exc
@@ -179,7 +185,7 @@ def provision(repo: Path, root: Path, task_id: str, base: str) -> Path:
     if git(repo, "show-ref", "--verify", "--quiet", "refs/heads/" + branch,
            allow_one=True) == 0:
         raise FactoryError("Feature branch already exists; refusing to reuse it.")
-    git(repo, "worktree", "add", "-b", branch, str(path), base)
+    git(repo, "worktree", "add", "-b", branch, str(path), base, hooks=True)
     if verify_checkout(repo, root, task_id, base) != base:
         raise FactoryError("New worktree did not start at the approved base.")
     if not clean(path):

@@ -40,12 +40,23 @@ C_TOKENS = re.compile(r"(?P<comment>//[^\n]*|/\*.*?\*/)|`(?:\\.|[^`\\])*`|" + ST
 RUBY_TOKENS = re.compile(r"""(?P<comment>(?m:^|(?<=\s))\#[^\n]*)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""", re.DOTALL)
 
 
-# Real catch blocks and `.catch(callback {`; in `.catch(handler)` the next brace is unrelated.
-PARENS = r"\((?:[^()]|\([^()]*\)){0,2000}\)"
+def parens(other, depth=4):
+    """Balanced parentheses around `other` characters, nested up to `depth`."""
+    inner = r"\(" + other + r"{0,2000}\)"
+    for _ in range(depth):
+        inner = r"\((?:" + other + "|" + inner + r"){0,2000}\)"
+    return inner
+
+
+# `body`: forms whose own braces or parameters would hide the block from the detector.
+# `handler`: `.catch(report)` has no block; the next brace in the file is unrelated.
+# Any other form is left alone, so that an unknown one is still looked at.
+PARENS = parens(r"[^()]")
 CATCH = re.compile(
     r"(?P<body>(?<!\.)\bcatch\b\s*(?:" + PARENS + r"\s*(?:when\s*" + PARENS + r"\s*)?)?\{"
-    r"|\bcatch\b\s*(?:<[^<>()]*>\s*)?\(\s*(?:async\b\s*)?(?:function\b\s*[\w$]*\s*" + PARENS + r"|" + PARENS + r"|[\w$]+)"
-    r"\s*(?:use\s*" + PARENS + r"\s*)?(?::[^={}]*)?(?:=>\s*)?\{)|\bcatch\b")
+    r"|\bcatch\b\s*(?:<[^<>()]*>\s*)?\(\s*(?:(?:async|static)\b\s*)?(?:function\b\s*[\w$]*\s*" + PARENS + r"|" + PARENS + r"|[\w$]+)"
+    r"\s*(?:use\s*" + PARENS + r"\s*)?(?::[^={}]*)?(?:=>\s*)?\{)"
+    r"|(?P<handler>(?<=[.>])catch\b\s*(?:<[^<>()]*>\s*)?" + parens(r"[^(){}]") + r"(?!\s*\{))")
 
 
 class HonestyRejected(FactoryError):
@@ -74,8 +85,8 @@ def blank(tokens, content, strings):
 
 
 def catch_bodies(code):
-    """Leave the word `catch` only where a body follows; keep line numbers."""
-    return CATCH.sub(lambda m: "handled" if m.group("body") is None else "catch {" + "\n" * m.group().count("\n"), code)
+    """Show the detector every catch body and no call without one; keep line numbers."""
+    return CATCH.sub(lambda m: ("handled" if m.group("body") is None else "catch {") + "\n" * m.group().count("\n"), code)
 
 
 def python_lines(content):

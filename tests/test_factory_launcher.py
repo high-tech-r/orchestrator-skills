@@ -312,11 +312,11 @@ class LauncherTests(unittest.TestCase):
                 FakeAdapter.behaviors, FakeAdapter.unavailable = {"F-001": "timeout"}, set()
                 thread = threading.Thread(target=sender)
                 with patch.object(launcher, "Adapter", FakeAdapter):
-                    with launcher.stop_signals():  # a missing handler must fail this test, not end the run
+                    with launcher.stop_signals(number):  # a missing handler must fail this test, not end the run
                         thread.start()
                         r = launcher.supervise(self.root, self.plan(worker_seconds=6), folder)
                 thread.join()
-                self.assertEqual((r["status"], r["tasks"]["F-001"]), ("finished", "stopped"))
+                self.assertEqual((r["status"], r["tasks"]["F-001"]), ("interrupted", "stopped"))
                 self.assertEqual(self.report()["F-001"]["status"], "blocked")
                 self.assertEqual(signal.getsignal(number), before)
 
@@ -359,11 +359,12 @@ class LauncherTests(unittest.TestCase):
             with self.subTest(hooks=hooks):
                 self.setUp()
                 marker = self.home / "hook-ran"
-                hook = self.repo / ".git/hooks/pre-commit"
-                hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
-                hook.chmod(0o755)
                 self.initialize(self.task("F-001"))
                 claim = self.claim()
+                for name in ("pre-commit", "post-index-change", "post-commit", "reference-transaction"):
+                    hook = self.repo / ".git/hooks" / name
+                    hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+                    hook.chmod(0o755)
                 (Path(claim["worktree"]) / "src/a.txt").write_text("written by the worker")
                 with scheduler.locked(self.root) as state:
                     launcher.checkpoint(self.root, state, claim, "test", hooks=hooks)

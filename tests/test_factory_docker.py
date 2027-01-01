@@ -1203,8 +1203,8 @@ class DockerTests(unittest.TestCase):
                  "a.ts": ((0, "p.catch(report);\nconst noop = () => {};"), (0, "p.catch(() => fallback());\nclass A {}"), (0, "p.catch((e) => { report(e); throw e; })"),
                           (1, "p.catch(() => {})"), (1, "p.catch(async (e: Error): Promise<void> => {\n})"), (1, "p.catch(function (e) { return null; })"),
                           (1, "p.catch(e => {})"), (1, "p.catch(({ message }) => {})"), (1, "p.catch(report);\ntry { a() } catch (e) {}")),
-                 "a.cs": ((1, "try { F(); } catch (E e) when (e.Code == 1) { }"), (0, "try { F(); } catch (E e) when (Ok(e)) { throw; }")),
-                 "a.java": ((1, "try { f(); } catch (A | B e) {}"),), "a.php": ((1, "$p->catch(function ($e) use ($x) {});"), (1, "try { f(); } catch (\\E $e) {}"))}
+                 "a.cs": ((1, "try { F(); } catch (E e) when (e.Code == 1) { }"), (1, "try { F(); } catch (E e) when (Ok(e.Base())) { }"), (1, "try { F(); } catch (E e) when (A(B(C(D(G(H(e))))))) { }"), (0, "try { F(); } catch (E e) when (Ok(e)) { throw; }")),
+                 "a.kt": ((1, "flow.catch { }"), (0, "flow.catch { log(it) }"), (1, "try { f() } catch (e: A) {}")), "a.java": ((1, "try { f(); } catch (A | B e) {}"),), "a.php": ((1, "$p->catch(function ($e) use ($x) {});"), (1, "$p->catch(static function () {});"), (0, "$p->catch($handler);\nclass A {}"), (1, "try { f(); } catch (\\E $e) {}"))}
         for name, group in cases.items():
             for expected, source in group:
                 path = self.home / name

@@ -6,7 +6,6 @@ never approve design/Gate 2, merge, push, or fall back to another provider.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import importlib.util
@@ -19,7 +18,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 import agent_bridge as bridge
@@ -27,7 +25,7 @@ import factory_scheduler as scheduler
 import factory_worktree as wt
 from factory_worktree import FactoryError
 # Compatibility exports for existing consumers.
-from factory_common import atomic_json, launcher_lock, scoped_dirty
+from factory_common import atomic_json, launcher_lock, scoped_dirty, stop_signals
 
 MAX_LOG = 4 * 1024 * 1024
 MAX_RESULT = 64 * 1024
@@ -172,22 +170,6 @@ def turn_limited(worker):
     return isinstance(envelope, dict) and envelope.get("subtype") == "error_max_turns"
 
 
-@contextmanager
-def stop_signals():
-    """Closing the terminal or a plain kill must stop the workers like an operator stop."""
-    received = []
-    previous = {}
-    if threading.current_thread() is threading.main_thread():
-        for number in (signal.SIGTERM, signal.SIGHUP):
-            if signal.getsignal(number) != signal.SIG_IGN:  # keep nohup working
-                previous[number] = signal.signal(number, lambda n, _: received.append(n))
-    try:
-        yield lambda: bool(received)
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, signal.SIG_DFL if handler is None else handler)
-
-
 class Adapter:
     """Only provider-specific authentication/command/receipt handling lives here."""
 
@@ -277,10 +259,7 @@ def checkpoint(root, state, claim, detail, hooks=True):
         # workers. After an isolated worker they would run its files here, on the host.
         wt.git(path, "--literal-pathspecs", "add", "--", *paths)
         commit = ["commit", "-m", "Factory checkpoint " + claim["id"]]
-        if hooks:
-            wt.git(path, *commit)
-        else:
-            wt.git(path, "-c", "core.hooksPath=/dev/null", *commit, agent=True)
+        wt.git(path, *commit, hooks=hooks, agent=not hooks)
     head = wt.verify_checkout(repo, root, claim["id"], task["base"])
     scheduler.submit(root, state, claim["id"], claim["lease"], head, detail)
 
@@ -343,12 +322,13 @@ def block(root, claim, reason):
 
 
 def supervise(root, plan, folder, backend=None, stop_requested=None):
-    with stop_signals() as signalled:
-        return run_batch(root, plan, folder, backend,
-                         lambda: signalled() or (stop_requested is not None and stop_requested()))
+    # Closing the terminal or a plain kill stops the workers like an operator stop.
+    with stop_signals(signal.SIGTERM, signal.SIGHUP) as signals:
+        return run_batch(root, plan, folder, backend, signals,
+                         lambda: bool(signals) or (stop_requested is not None and stop_requested()))
 
 
-def run_batch(root, plan, folder, backend, stop_requested):
+def run_batch(root, plan, folder, backend, signals, stop_requested):
     deadline = time.monotonic() + plan["batch_seconds"]
     report = {"run_id": folder.name, "status": "running", "tasks": {k: "pending" for k in plan["tasks"]},
               "provider_holds": [], "started": 0}
@@ -540,7 +520,7 @@ def run_batch(root, plan, folder, backend, stop_requested):
             except (FactoryError, RecoveryRequired, OSError, subprocess.TimeoutExpired):
                 recovery = True
                 report["tasks"][task_id] = "recovery_required"
-        report["status"] = "recovery_required" if recovery else ("finished" if normal else "interrupted")
+        report["status"] = "recovery_required" if recovery else ("finished" if normal and not signals else "interrupted")
         save()
     return report
 

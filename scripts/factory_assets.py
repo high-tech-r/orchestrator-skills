@@ -391,7 +391,7 @@ def publish(root, feature, max_pending_reviews=3):
                         blob = wt.git(worktree, "cat-file", "blob", ":" + item["target"])
                         if hashlib.sha256(blob).hexdigest() != expected:
                             raise FactoryError("Git index differs from approved asset bytes.")
-                    wt.git(worktree, "commit", "-m", "Factory asset checkpoint " + feature)
+                    wt.git(worktree, "commit", "-m", "Factory asset checkpoint " + feature, hooks=True)
                     head = wt.verify_checkout(repo, root, feature, task["base"])
                     for item, _, expected in candidates:
                         blob = wt.git(worktree, "cat-file", "blob", head + ":" + item["target"])

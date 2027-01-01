@@ -173,6 +173,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(FactoryError): release.reconcile(self.record,'build2','')
         release.reconcile(self.record,'build2','operator found the typo')
         self.assertEqual((self.record['state'],self.record['build_id']),('running','build2'))
+        last=self.record['events'][-1]; self.assertTrue(last['previous_build_id']); self.assertNotEqual(last['previous_build_id'],'build2'); self.assertEqual(last['build_id'],'build2')
         release.withdraw(self.record,'operator confirmed the build was deleted')
         self.assertEqual(self.record['state'],'withdrawn')
         self.assertEqual(self.record['events'][-1]['action'],'operator_withdrew_confirmed_no_active_build')

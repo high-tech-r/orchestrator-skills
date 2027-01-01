@@ -236,9 +236,10 @@ def cancel(root, record, api):
 def reconcile(record, rid, evidence):
     # Also from running: a mistyped or deleted run ID can never be polled to an end.
     require(record, "dispatching", "dispatch_uncertain", "running", "cancel_requested")
-    record["run_id"] = run_id(rid)
+    previous, record["run_id"] = record["run_id"], run_id(rid)
     record["provider_status"] = record["provider_conclusion"] = None
     event(record, "operator_matched_exact_run", evidence)
+    record["events"][-1].update(previous_run_id=previous, run_id=rid)
     record["state"] = "running"
 
 

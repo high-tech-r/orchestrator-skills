@@ -89,6 +89,7 @@ class DeploymentTests(unittest.TestCase):
         self.approve();self.dispatch();self.api.status.side_effect=FactoryError('HTTP 404')
         with self.assertRaises(FactoryError): d.poll(self.record,self.api)
         d.reconcile(self.record,456,'operator found the typo');self.assertEqual(self.record['run_id'],456)
+        last=self.record['events'][-1];self.assertEqual((last['previous_run_id'],last['run_id']),(123,456))
         d.withdraw(self.record,'operator confirmed no active run');self.assertEqual(self.record['state'],'withdrawn')
 
     def test_cancel_is_not_rollback(self):

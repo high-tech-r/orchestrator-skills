@@ -152,17 +152,17 @@ class ModuleTests(unittest.TestCase):
                    "m.verify = lambda b: {'commands': {'w': {'path': 'scripts/w.py'}}}\n"
                    "sys.exit(m.run(Path(sys.argv[1]), 'w', [sys.argv[2]]))")
         running = []
-        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            out = self.root / number.name; out.mkdir()
-            running.append((number, out, subprocess.Popen([sys.executable, "-B", "-c", program, str(bundle), str(out)],
+        for number, group in ((signal.SIGINT, True), (signal.SIGINT, False), (signal.SIGTERM, False), (signal.SIGHUP, True)):
+            out = self.root / (number.name + str(group)); out.mkdir()
+            running.append((number, group, out, subprocess.Popen([sys.executable, "-B", "-c", program, str(bundle), str(out)],
                             cwd=m.SOURCE / "scripts", start_new_session=True)))
-        for number, out, process in running:
+        for number, group, out, process in running:
             limit = time.monotonic() + 10
             while not (out / "started").exists() and time.monotonic() < limit: time.sleep(0.02)
             # A terminal sends Ctrl-C to the whole group; a plain kill reaches only the parent.
-            os.killpg(process.pid, number) if number == signal.SIGINT else process.send_signal(number)
-        for number, out, process in running:
-            with self.subTest(number=number):
+            os.killpg(process.pid, number) if group else process.send_signal(number)
+        for number, group, out, process in running:
+            with self.subTest(number=number, group=group):
                 self.assertEqual(process.wait(timeout=15), 7)
                 self.assertTrue((out / "cleaned").exists())
 

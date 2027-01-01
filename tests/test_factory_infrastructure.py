@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -194,14 +195,39 @@ class InfrastructureTests(unittest.TestCase):
             "    time.sleep(0.5); pathlib.Path(%r).touch(); sys.exit(1)\n" % str(marker))
         self.root.mkdir(mode=0o700)
         engine = i.Engine(dict(self.value, timeout_seconds=1), self.work, self.root)
-        with self.assertRaisesRegex(i.FactoryError, "time limit"):
+        with patch("sys.stderr"), self.assertRaisesRegex(i.FactoryError, "time limit"):
             engine.run(["apply"])
         self.assertTrue(marker.exists())
         self.exe.write_text("#!/usr/bin/python3\nimport signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\ntime.sleep(30)\n")
-        with patch.object(i, "GRACE_SECONDS", 0.5), self.assertRaises(i.FactoryError):
+        with patch("sys.stderr"), patch.object(i, "GRACE_SECONDS", 0.5), self.assertRaises(i.FactoryError):
             start = time.monotonic()
             engine.run(["apply"])
         self.assertLess(time.monotonic() - start, 10)
+
+    def test_repeated_signals_wait_for_the_engine(self):
+        self.exe.write_text("#!/usr/bin/python3\nimport pathlib, sys, time\nbase = pathlib.Path(sys.argv[1])\n"
+            "try: (base / 'started').touch(); time.sleep(30)\nexcept KeyboardInterrupt:\n"
+            "    time.sleep(1.5); (base / 'saved').touch(); sys.exit(1)\n")
+        program = ("import sys, json; from pathlib import Path; import factory_infrastructure as i\n"
+                   "value, work, root = json.loads(sys.argv[1]), *map(Path, sys.argv[2:])\n"
+                   "try: i.Engine(value, work, root).run([str(root)])\n"
+                   "except i.FactoryError as exc: print(exc); sys.exit(5)")
+        running = []
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            root = self.base / number.name; root.mkdir(mode=0o700)
+            running.append((number, root, subprocess.Popen([sys.executable, "-B", "-c", program, json.dumps(self.value), str(self.work), str(root)],
+                            cwd=Path(i.__file__).parent, start_new_session=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)))
+        for number, root, process in running:
+            limit = time.monotonic() + 8
+            while not (root / "started").exists() and time.monotonic() < limit: time.sleep(0.02)
+            for _ in range(3):
+                os.killpg(process.pid, number); time.sleep(0.2)
+        for number, root, process in running:
+            with self.subTest(number=number):
+                out, _ = process.communicate(timeout=15)
+                self.assertEqual(process.returncode, 5)
+                self.assertIn(number.name, out)
+                self.assertTrue((root / "saved").exists())
 
 
 if __name__ == "__main__": unittest.main()

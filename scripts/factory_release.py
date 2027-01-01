@@ -274,6 +274,7 @@ def reconcile(record, build_id, evidence):
     require(record, "starting", "start_uncertain", "running", "cancel_requested")
     ident(build_id)
     event(record, "operator_reconciled_exact_provider_build", evidence)
+    record["events"][-1].update(previous_build_id=record["build_id"], build_id=build_id)
     record["build_id"] = build_id
     record["provider_status"] = None
     record["state"] = "running"

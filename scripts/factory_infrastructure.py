@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 import factory_common as common
 import factory_worktree as wt
@@ -173,17 +174,32 @@ def verify_source(repo, root, value):
     return work, fingerprint(tracked)
 
 
-def interrupt(process):
-    """Ask once, so that the engine can save its state and release its lock; then force."""
-    process.send_signal(signal.SIGINT)
-    try:
-        process.wait(GRACE_SECONDS)
-    except subprocess.TimeoutExpired:
-        pass  # forced below; the caller reports the operation as uncertain
-    finally:
+def supervise(process, seconds):
+    """Wait for the engine. Returns why it had to be interrupted, or None.
+
+    It is asked once to stop, so that it can save its state and release its lock.
+    Further Ctrl-C only waits; nothing but the grace period forces the end.
+    """
+    with common.stop_signals(signal.SIGINT, signal.SIGTERM, signal.SIGHUP) as signals:
+        end = time.monotonic() + seconds
+        while process.poll() is None and not signals and time.monotonic() < end:
+            time.sleep(0.1)
+        if process.poll() is not None and not signals:
+            return None
+        reason = "was interrupted by " + signal.Signals(signals[0]).name if signals else "exceeded its time limit"
         if process.poll() is None:
+            process.send_signal(signal.SIGINT)
+            try:
+                print(f"Engine {reason}; waiting up to {GRACE_SECONDS} s for it to save its state. Do not kill it.", file=sys.stderr, flush=True)
+            except OSError:
+                reason += " (terminal closed)"
+        try:
+            process.wait(GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
+            reason += " and had to be killed"
+        return reason
 
 
 class Engine:
@@ -206,12 +222,8 @@ class Engine:
                                    stdout=out,stderr=err,start_new_session=True)
             except OSError:
                 raise FactoryError("Engine operation unavailable/uncertain; inspect backend/host.") from None
-            try: p.wait(self.value["timeout_seconds"])
-            except subprocess.TimeoutExpired:
-                interrupt(p)
-                raise FactoryError("Engine exceeded its time limit and was interrupted; inspect backend/host.") from None
-            except BaseException:
-                interrupt(p); raise
+            reason=supervise(p,self.value["timeout_seconds"])
+            if reason: raise FactoryError(f"Engine {reason}; inspect backend/host.")
             out.seek(0); err.seek(0); body=out.read(MAX_OUTPUT+1); errors=err.read(MAX_OUTPUT+1)
             if len(body)>MAX_OUTPUT or len(errors)>MAX_OUTPUT: raise FactoryError("Engine output over limit; reconcile.")
             if log is not None:

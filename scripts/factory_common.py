@@ -9,14 +9,32 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import signal
 import stat
 import tempfile
+import threading
 from typing import Any
 
 import factory_worktree as wt
 from factory_worktree import FactoryError
 
 MAX_STATE_BYTES = 2 * 1024 * 1024
+
+
+@contextmanager
+def stop_signals(*numbers):
+    """Note these signals instead of ending at once, so that child processes are stopped first."""
+    received = []
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for number in numbers:
+            if signal.getsignal(number) != signal.SIG_IGN:  # keep nohup working
+                previous[number] = signal.signal(number, lambda n, _: received.append(n))
+    try:
+        yield received
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
 
 
 def nonempty(value: object) -> str:

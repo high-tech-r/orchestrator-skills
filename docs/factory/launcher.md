@@ -107,7 +107,8 @@ python3 scripts/factory_scheduler.py --root "$ROOT" report
 
 A stop is a request, not confirmation of termination. It is observed on the
 supervisor's next polling cycle. Closing the terminal (SIGHUP) or a plain kill
-(SIGTERM) of the supervisor works like a stop of all workers. The supervisor signals its own live process
+(SIGTERM) of the supervisor works like a stop of all workers; the report then says `interrupted`, and a
+nightly schedule waits for you to re-arm it. The supervisor signals its own live process
 group (TERM then KILL if still present), waits for the leader, and preserves
 dirty edits. Never signal a PID from a stale report. An abrupt supervisor
 SIGKILL, machine shutdown, escaped subprocess, or failed termination requires

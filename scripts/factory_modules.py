@@ -324,7 +324,7 @@ def run(bundle, command, args):
     # site and avoid writing bytecode into immutable bundle. Real operations
     # still require all original authorization flags and credentials.
     # The child does its own cleanup (stopping workers, saving state), so never kill it:
-    # Ctrl-C reaches it through the terminal, other stop signals are passed on.
+    # it runs in its own session and every stop signal is passed on exactly once.
     waiting, child = [], None
 
     def forward(number, _):
@@ -335,10 +335,10 @@ def run(bundle, command, args):
 
     previous = {}
     try:
-        for number, handler in ((signal.SIGINT, lambda *_: None), (signal.SIGTERM, forward), (signal.SIGHUP, forward)):
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             if signal.getsignal(number) != signal.SIG_IGN:
-                previous[number] = signal.signal(number, handler)
-        child = subprocess.Popen([sys.executable, "-B", "-E", "-s", str(script), *args])
+                previous[number] = signal.signal(number, forward)
+        child = subprocess.Popen([sys.executable, "-B", "-E", "-s", str(script), *args], start_new_session=True)
         for number in waiting:
             child.send_signal(number)
         return child.wait()
