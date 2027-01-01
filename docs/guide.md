@@ -171,7 +171,7 @@ Claude Code には **auto mode**（バックグラウンドの分類器が操作
 
 - **deny フロアは全ポスチャ・全モードで常時有効**: `rm -rf` / force push / sudo / `.env`・特権ファイル書込 / `curl|sh` 等の
   不可逆・外向き・自己権限昇格は auto mode でも permissive でも拒否する（だから全許可も責任もって選べる）。
-  `permissions.ask`（`git push` 等）は auto mode でも必ず人に聞く。
+  `permissions.ask` の操作と、`main` やステージングなど守るブランチへの push は auto mode でも必ず人に聞く（作業ブランチへの push は聞かない）。
 - **リポジトリは権限を「締める」ことはできるが「緩める」ことはできない**。Manual はプロジェクト設定から強制できる一方、
   **auto mode を既定にするのは人の設定**。`permissions.defaultMode: "auto"` は**プロジェクトの `.claude/settings.json`
   では無効**（Claude Code 仕様）。`~/.claude/settings.json` に書くか、`claude --permission-mode auto` で起動するか、

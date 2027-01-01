@@ -223,7 +223,9 @@ project_root/
   `.claude/hooks/`・`.git/hooks/` への書込）は auto mode でも permissive でも拒否する（skills/agents 等の振る舞い定義は対象外）。
   独立フック（allow を一切出さない）として残すことで、分類ロジックにバグが出てもフロアは破れない
   （hook の `deny` と `permissions.deny` は分類器より先に評価される／宣言的 `permissions.deny` は前方一致 glob で弱いので regex フロアの代替にはならない）。
-  `permissions.ask`（`git push` 等）は auto mode でも必ず人に聞く。
+  `permissions.ask` の操作と、守るブランチ（`main`・ステージング等）への push は auto mode でも必ず人に聞く。
+  作業ブランチへの push は聞かない（`permission_gate.py` が push 先を見分ける）。Rule 8 で「コミットまで」と合意したときは、
+  `permission_posture.json` に `"protected_branches": ["*"]` を書き、すべての push を確認する。
 - **分類器への意図伝達（任意）**: 分類器はプロジェクトの CLAUDE.md（本ファイル）を読むので、ここに書いた運用ルールは分類器の
   判断材料にもなる。クロスプロジェクトのルールは `templates/auto-mode-rules.json` を
   `scripts/apply_posture.py --install-auto-mode-rules` で `~/.claude/settings.json` の `autoMode` にマージできる（opt-in・
