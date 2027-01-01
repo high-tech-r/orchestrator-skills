@@ -505,6 +505,11 @@ def run_batch(root, plan, folder, backend, signals, stop_requested):
             save()
             if not launched:
                 time.sleep(POLL)
+        if halt() or time.monotonic() >= deadline:
+            # Say plainly that these never began; the last waiting reason would mislead.
+            for task_id, status in report["tasks"].items():
+                if task_id not in attempted and status in ("pending", "ready", "provider_busy", "parallel_limit"):
+                    report["tasks"][task_id] = "not_started"
         normal = True
     except RecoveryRequired:
         uncertain = True

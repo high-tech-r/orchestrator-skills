@@ -29,7 +29,7 @@ KINDS = {
     "infrastructure": "インフラ", "operations": "運用監視",
 }
 TASK = {"pending", "provisioning", "running", "blocked", "submitted", "accepted", "provision_failed"}
-WORKER = TASK | {"finished", "interrupted", "recovery_required", "provider_busy", "provider_held",
+WORKER = TASK | {"finished", "interrupted", "recovery_required", "provider_busy", "not_started", "provider_held",
                  "review_limit", "subscription_auth_unconfirmed", "stopped", "launch_rejected",
                  "cli_failed", "turn_limit", "provider_unavailable", "timed_out", "design_approval_required",
                  "log_limit", "checkpoint_or_result_rejected", "honesty_review_required", "honesty_check_unavailable",

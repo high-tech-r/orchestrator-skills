@@ -227,6 +227,8 @@ def next_action(row, outcome):
         return "利用枠・認証・契約設定を確認し、再承認"
     if outcome == "prior_attempt_failed":
         return "前回の失敗を確認し、再承認"
+    if outcome == "not_started":
+        return "未着手（止まる前に始まらなかった）。次回の作業計画で再評価"
     reason = row["readiness"]
     if reason == "design_approval_required":
         return "Tier Sの設計承認"
@@ -348,7 +350,10 @@ def tick(root, now=None, backend_factory=docker.DockerBackend, supervisor=launch
                         report["provider_holds"] = sorted(held | set(receipt["provider_holds"]))
                         if receipt["status"] != "finished":
                             raise launcher.RecoveryRequired("Launcher did not finish normally.")
-                        report["detail"] = "Batch ended; submissions still require independent quality gates."
+                        report["detail"] = (
+                            "一時停止の指示で終了しました。" if (folder / "paused").exists()
+                            else "終了時刻になったため終了しました。" if not window.start <= now() < window.end
+                            else "実行を終えました。") + "提出された作業は、別に品質確認が必要です。"
             report["tasks"] = summarize(root, selected, report["outcomes"])
             report["status"] = "finished"
         except (FactoryError, launcher.RecoveryRequired, OSError, ValueError, KeyboardInterrupt) as exc:
