@@ -1,0 +1,5 @@
+{
+  "check": "example-app-errors",
+  "observed_at": 0,
+  "status": "alert"
+}

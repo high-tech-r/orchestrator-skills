@@ -1,0 +1,13 @@
+[Unit]
+Description=Operator-approved software factory nightly tick (%i)
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/orchestrator-factory/%i.env
+ExecStart=/usr/bin/python3 -B ${FACTORY_SCRIPT} --root ${FACTORY_ROOT} tick
+UMask=0077
+TimeoutStartSec=infinity
+TimeoutStopSec=180s
+KillSignal=SIGINT
+KillMode=mixed
+Restart=no

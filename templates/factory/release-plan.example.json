@@ -1,0 +1,13 @@
+{
+  "id": "example-ios-1-2-3-42",
+  "repository": "YOUR_OWNER/YOUR_REPO",
+  "platform": "ios",
+  "app_id": "YOUR_CODEMAGIC_APP_ID",
+  "workflow_id": "factory-ios-testflight",
+  "tag": "factory-release/ios-1.2.3-42",
+  "commit": "REPLACE_WITH_FULL_APPROVED_COMMIT_SHA",
+  "workflow_sha256": "REPLACE_WITH_SHA256_OF_CODEMAGIC_YAML_AT_COMMIT",
+  "version": "1.2.3",
+  "build_number": 42,
+  "release_notes": "Replace with reviewed release notes. No secrets."
+}

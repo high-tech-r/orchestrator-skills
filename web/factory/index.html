@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory Control Center</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+  <a class="brand" href="#dashboard"><span class="mark">F</span><span>Factory<span class="subbrand">Control Center</span></span></a>
+  <nav aria-label="メインメニュー">
+    <button data-view="dashboard" class="nav active">概要</button>
+    <button data-view="modules" class="nav">モジュール構成</button>
+  </nav>
+  <div class="sidebar-foot"><span class="dot"></span> ローカル管理<br><small>閲覧・構成計画のみ</small></div>
+</aside>
+<main>
+<header><div><p class="eyebrow">SOFTWARE FACTORY</p><h1 id="page-title">運用ダッシュボード</h1></div><button id="refresh" class="secondary">↻ 更新</button></header>
+<section id="dashboard">
+  <div class="intro"><p>既存の開発・リリース・監視の記録をまとめて確認できます。</p><span id="updated">取得待ち</span></div>
+  <div id="dashboard-error" class="notice error" hidden role="alert"></div>
+  <div class="metrics" aria-label="概要">
+    <article><span>参照可能なデータソース</span><strong id="metric-sources">—</strong><small>設定済みの記録</small></article>
+    <article><span>開発タスク</span><strong id="metric-tasks">—</strong><small id="metric-task-detail">状態未取得</small></article>
+    <article><span>確認・承認候補</span><strong id="metric-review">—</strong><small>実行には既存CLIの確認が必要</small></article>
+    <article><span>監視の異常</span><strong id="metric-ops">—</strong><small id="metric-ops-detail">状態未取得</small></article>
+  </div>
+  <div class="section-heading"><h2>データソース</h2><label class="filter">表示 <select id="source-filter"><option value="all">すべて</option><option value="tasks">開発タスク</option><option value="worker">AIワーカー</option><option value="nightly">夜間開発</option><option value="assets">素材制作</option><option value="release">リリース</option><option value="deployment">デプロイ</option><option value="infrastructure">インフラ</option><option value="operations">運用監視</option></select></label></div>
+  <div id="sources" class="sources" aria-live="polite"></div>
+  <p class="footnote">表示はローカルの記録に基づきます。プロセスの稼働・外部サービスの実状態を直接確認するものではありません。</p>
+</section>
+<section id="modules" hidden>
+  <div class="intro"><p>必要な機能を選択し、依存関係を解決した構成ファイルを作成します。</p></div>
+  <div id="module-error" class="notice error" hidden role="alert"></div>
+  <div class="module-layout">
+    <div>
+      <div class="section-heading"><h2>選択するモジュール</h2><label>プリセット <select id="profile"></select></label></div>
+      <div id="module-list" class="module-list"></div>
+    </div>
+    <aside class="plan-panel">
+      <h2>構成プラン</h2><p id="plan-info">構成を確認すると依存モジュールが表示されます。</p>
+      <div id="plan-list"></div>
+      <button id="resolve" class="primary">依存関係を確認</button>
+      <button id="download" class="secondary" disabled>factory.yaml をダウンロード</button>
+      <p class="footnote">ダウンロード後に既存 Module Manager CLI で新規バンドルを作成してください。インストール・有効化は自動実行されません。</p>
+    </aside>
+  </div>
+</section>
+</main>
+</div>
+</body></html>

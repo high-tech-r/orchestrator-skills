@@ -1,5 +1,7 @@
 # AI Orchestrator — 一人SIerフレームワーク
 
+> **Experimental: Software Factory (opt-in)** — 外部AIの独立レビュー、承認待ちの依存関係分離、夜間バッチ、機能別 Git worktree の拡張設計は [docs/factory/README.md](docs/factory/README.md) を参照。既存のパイプラインや権限設定は変更しません。
+
 **Claude Code だけで「設計 → 実装 → テスト → チェック」の開発パイプラインを回す、AIオーケストレーションのフレームワークです。**
 
 要件を自然言語で渡すと、Claude Code が `CLAUDE.md` と複数の Skill を順番に実行し、設計書・ソースコード・テスト・整合性レポートまでを一貫して生成します。「一人で受託開発の全工程を回す（一人SIer）」をAIで実現するための土台です。

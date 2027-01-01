@@ -1,0 +1,49 @@
+# Review and copy to .github/workflows/factory-deploy-staging.yml only on an
+# approved PRIVATE project. Never install automatically. Pre-provision separate
+# staging runner, read-only registry authentication, image and healthy baseline.
+name: Factory staging deploy
+run-name: factory-deploy:${{ inputs.deployment_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      deployment_id:
+        required: true
+        type: string
+      expected_commit:
+        required: true
+        type: string
+      image:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: factory-staging-deployment
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: [self-hosted, factory-staging-dedicated]
+    environment: staging
+    timeout-minutes: 30
+    env:
+      DEPLOY_ID: ${{ inputs.deployment_id }}
+      EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+      IMAGE: ${{ inputs.image }}
+      BUNDLE: ${{ vars.FACTORY_DEPLOY_BUNDLE }}
+      HOST_STATE: ${{ vars.FACTORY_DEPLOY_HOST_STATE }}
+      HOST_CONFIG: ${{ vars.FACTORY_DEPLOY_HOST_CONFIG }}
+    steps:
+      # Do not checkout/run source code on the deployment host. Invoke only
+      # trusted operator-installed software outside project/worker directories.
+      - name: Verify dispatch and deploy exact image
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REF" == refs/tags/factory-deploy/* ]]
+          [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$EXPECTED_COMMIT" ]]
+          [[ "$BUNDLE" == /* && "$HOST_STATE" == /* && "$HOST_CONFIG" == /* ]]
+          python3 -B "$BUNDLE/scripts/factory_modules.py" run --bundle "$BUNDLE" compose-deploy -- \
+            --root "$HOST_STATE" --config "$HOST_CONFIG" apply \
+            --id "$DEPLOY_ID" --image "$IMAGE" --commit "$EXPECTED_COMMIT" --run-id "$GITHUB_RUN_ID" \
+            --operator-confirmation

@@ -1,0 +1,7 @@
+{
+  "timezone": "Asia/Tokyo",
+  "first_night": "YYYY-MM-DD",
+  "last_night": "YYYY-MM-DD",
+  "start": "22:00",
+  "end": "06:00"
+}

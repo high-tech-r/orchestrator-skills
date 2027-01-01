@@ -1,0 +1,13 @@
+{
+  "id": "staging-tunnel-001",
+  "engine": "terraform",
+  "executable": "/absolute/path/to/terraform",
+  "executable_sha256": "REPLACE_WITH_SHA256",
+  "commit": "REPLACE_WITH_COMMIT",
+  "directory": "infra/staging",
+  "environment": "staging",
+  "credential_env": ["CLOUDFLARE_API_TOKEN"],
+  "timeout_seconds": 300,
+  "data_dir": "/absolute/private/staging-tf-data",
+  "workspace": "staging"
+}

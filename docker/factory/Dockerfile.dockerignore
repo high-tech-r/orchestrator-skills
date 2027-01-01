@@ -1,0 +1,12 @@
+**
+!docker/
+!docker/factory/
+!docker/factory/Dockerfile
+!scripts/
+!scripts/agent_bridge.py
+!scripts/factory_launcher.py
+!scripts/factory_scheduler.py
+!scripts/factory_worktree.py
+!scripts/factory_container_worker.py
+!scripts/factory_common.py
+!scripts/factory_egress_proxy.py

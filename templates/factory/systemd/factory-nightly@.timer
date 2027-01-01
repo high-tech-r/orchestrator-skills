@@ -1,0 +1,11 @@
+[Unit]
+Description=Check approved software factory nightly window (%i)
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+AccuracySec=15s
+Persistent=false
+Unit=factory-nightly@%i.service
+
+[Install]
+WantedBy=timers.target

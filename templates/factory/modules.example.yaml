@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "modules": ["nightly_scheduler", "multimedia_manager", "release_manager"],
+  "disabled": []
+}
