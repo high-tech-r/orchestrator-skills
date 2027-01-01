@@ -223,8 +223,15 @@ class Adapter:
                 or envelope.get("subtype") != "success" or envelope.get("is_error") is not False):
             raise FactoryError("Claude did not return a successful execution envelope.")
         # A missing denial receipt is not proof of no denials.
-        if envelope.get("permission_denials") != []:
-            return {"status": "blocked", "detail": "Permission denial or missing denial receipt; inspect log."}
+        denials = envelope.get("permission_denials")
+        if denials != []:
+            # Tool names only: denied input can contain code or paths.
+            names = {d["tool_name"] for d in denials if isinstance(d, dict) and isinstance(d.get("tool_name"), str)
+                     and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", d["tool_name"])} if isinstance(denials, list) else set()
+            problem = FactoryError("Claude permission denial or missing denial receipt"
+                                   + (" (" + ", ".join(sorted(names)[:5]) + ")" if names else "") + "; nothing imported.")
+            problem.outcome = "permission_denied"
+            raise problem
         return result_value(envelope.get("structured_output"))
 
 
@@ -239,7 +246,11 @@ def prompt(claim, task, item):
         "action is denied, ambiguous, exceeds scope, or tests fail, return blocked with a non-secret "
         "reason; never fake success. Return ready only after actual implementation and tests; review "
         "and Gate 2 are independently checked later. Return provider_unavailable if subscription "
-        "access is unavailable. No secrets in output.\n"
+        "access is unavailable. No secrets in output. The coordinator has already verified the checkpoint. "
+        "An isolated workspace has no usable Git metadata by design; that alone is not a reason for blocked.\n"
+        + ("Create and change files only with the Write and Edit tools, never with shell redirection or heredocs, "
+           "and run one short command per Bash call. Any denied call blocks the whole result, even if you "
+           "recover from it.\n" if task["provider"] == "claude" else "")
         + json.dumps({"feature": claim["id"], "base": claim["base"], "checkpoint": claim.get("head", claim["base"]),
                       "paths": task["paths"], "gate1_evidence": task["gate1_evidence"],
                       "instruction": item["instruction"], "resume_evidence": item["resume_evidence"]},

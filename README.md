@@ -294,7 +294,7 @@ templates/scheduled-audit.yml  →  .github/workflows/scheduled-audit.yml
 | 動作を確かめた環境 | WSL2（Ubuntu）のみ。別の PC や WSL2 以外の Linux は未確認。macOS は対象外 |
 | Codex | 練習と、実際のプロジェクトの作業で成功 |
 | Claude Code | 練習で成功。**フックのあるプロジェクト（本フレームワークを丸ごと導入したものを含む）では起動しない** |
-| 夜間運転 | お試し。短い自動開始を1回確認。数時間の連続運転や、利用枠を使い切ったときは未確認 |
+| 夜間運転 | お試し。短い自動開始1回と、練習課題での約2時間48分の連続運転を確認。利用枠を使い切ったとき、複数の夜の継続は未確認 |
 | 素材、リリース、配備、インフラ、監視のモジュール | 実際の外部サービスでは未確認 |
 
 - **はじめ方**: [docs/factory/getting-started.md](docs/factory/getting-started.md) — 導入から練習、片付けまでを1本の手順で試せます

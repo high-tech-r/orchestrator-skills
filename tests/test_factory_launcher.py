@@ -293,7 +293,35 @@ class LauncherTests(unittest.TestCase):
         (folder / "stdout.log").write_text(json.dumps({"type": "result", "subtype": "success",
             "is_error": False, "permission_denials": [{"tool_name": "Bash"}],
             "structured_output": {"status": "ready", "detail": "not really"}}))
-        self.assertEqual(launcher.Adapter("claude").result(folder)["status"], "blocked")
+        with self.assertRaises(launcher.FactoryError) as caught:
+            launcher.Adapter("claude").result(folder)
+        self.assertEqual(caught.exception.outcome, "permission_denied")
+        self.assertIn("(Bash)", str(caught.exception))
+
+    def test_claude_denial_receipt_must_be_an_empty_list(self):
+        envelope = {"type": "result", "subtype": "success", "is_error": False,
+                    "structured_output": {"status": "ready", "detail": "x"}}
+        bad = [{}, {"permission_denials": None}, {"permission_denials": {}}, {"permission_denials": "x"},
+               {"permission_denials": [1]}, {"permission_denials": [{"tool_name": ["a"]}]},
+               {"permission_denials": [{"tool_name": "a\nsecret b", "tool_input": {"command": "secret"}}]}]
+        for extra in bad:
+            with self.subTest(extra=extra):
+                (self.home / "stdout.log").write_text(json.dumps({**envelope, **extra}))
+                with self.assertRaises(launcher.FactoryError) as caught:
+                    launcher.Adapter("claude").result(self.home)
+                self.assertEqual(caught.exception.outcome, "permission_denied")
+                self.assertNotIn("secret", str(caught.exception))
+        (self.home / "stdout.log").write_text(json.dumps({**envelope, "permission_denials": []}))
+        self.assertEqual(launcher.Adapter("claude").result(self.home)["status"], "ready")
+
+    def test_prompt_explains_isolated_workspace_and_claude_tools(self):
+        item = {"instruction": "x", "resume_evidence": None}
+        for provider in ("codex", "claude"):
+            task = {"provider": provider, "paths": ["a.py"], "gate1_evidence": "g.md"}
+            text = launcher.prompt({"id": "F-001", "base": "0" * 40}, task, item)
+            self.assertIn("no usable Git metadata by design", text)
+            self.assertEqual("Write and Edit tools" in text, provider == "claude")
+            self.assertEqual(json.loads(text.splitlines()[-1])["feature"], "F-001")
 
     def test_closed_terminal_and_kill_stop_workers_normally(self):
         for number in (signal.SIGHUP, signal.SIGTERM):
