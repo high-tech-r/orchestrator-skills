@@ -117,6 +117,23 @@ Stopping the timer alone does not stop an active service. If stopping the
 service itself, it sends SIGINT to the supervisor and allows cleanup; a hard
 kill still requires explicit reconciliation.
 
+If `systemctl --user` answers `Failed to connect to bus`, the user manager is not
+running; this happened on the WSL2 machine used for testing. Starting it also starts
+every other enabled user service, so check `~/.config/systemd/user` first. The cron
+alternative below needs no user manager.
+
+### Alternative: user crontab
+
+Tested on WSL2 on 2027-01-01. `tick` itself enforces the window, so the entry only
+has to call it every five minutes. Use absolute paths; `%` must be written `\%`.
+Check that cron is running (`systemctl is-active cron`), then add one line with
+`crontab -e`, keeping any existing lines:
+```
+*/5 * * * * /usr/bin/python3 -B /home/YOUR_USER/orchestrator-skills/scripts/factory_nightly.py --root /home/YOUR_USER/factory-sample/factory tick >> /home/YOUR_USER/factory-sample/cron.log 2>&1
+```
+To stop: run `pause`, then remove that line with `crontab -e`. Do not use the systemd
+timer and cron together for one factory root.
+
 WSL systemd services do not keep the WSL instance alive by themselves. Windows
 must remain awake, Docker Desktop/WSL must remain available and the user
 systemd session must run. Alternatively use Windows Task Scheduler to invoke
@@ -149,9 +166,9 @@ fake Docker/CLI processes. Check midnight and DST boundaries, expired dates,
 duplicate intents, shared lock, manifest drift, immutable approved plan,
 pause, wall-clock cutoff, provider holds and failed attempts across nights,
 incomplete receipts, no approval bypass and report correctness.
-The development environment has no Docker daemon or user WSL session; live
-nightly execution, real user-systemd timer activation, sleep/wake behavior,
-provider subscription login and actual tests inside containers remain
-unverified. Verify each before enabling unattended operation.
+On WSL2, batches started by hand and one batch started by cron ran with real Codex
+workers in practice repositories (see [live-verification.md](live-verification.md)).
+The systemd timer, sleep/wake behavior, runs of several hours, an exhausted allowance
+and several consecutive nights remain unverified. Verify each before relying on it.
 
 Phase 6 adds private asset status summaries to morning receipts when an asset store exists. Asset generation is not launched by the nightly timer. Do not include asset features in a coding plan; dependent code tasks wait for accepted and repinned asset checkpoints. See [assets.md](assets.md).
