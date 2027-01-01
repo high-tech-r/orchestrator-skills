@@ -78,7 +78,7 @@ Phase 4 adds an optional Docker backend for WSL2: isolated tracked-file snapshot
 
 ## Nightly operation and morning reports
 
-Phase 5 adds a bounded, operator-armed nightly scheduler, duplicate protection, pause, provider holds across approved nights, private morning Markdown/JSON reports and optional WSL2 user-systemd timer templates. See [nightly operation](nightly.md). Batches started by hand were tested; starts by the timer, runs of several hours and an exhausted allowance were not.
+Phase 5 adds a bounded, operator-armed nightly scheduler, duplicate protection, pause, provider holds across approved nights, private morning Markdown/JSON reports and optional WSL2 user-systemd timer templates. See [nightly operation](nightly.md). Batches started by hand and one started by cron were tested; the systemd timer, runs of several hours and an exhausted allowance were not.
 
 ## Multimedia assets
 
