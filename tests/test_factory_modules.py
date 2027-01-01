@@ -55,7 +55,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_multimedia_without_agent_or_launcher(self):
         bundle = self.install("multimedia")
-        self.assertEqual(m.verify(bundle)["enabled"], ["core", "worktree_manager", "multimedia_manager"])
+        self.assertEqual(m.verify(bundle)["enabled"], ["core", "agent_bridge", "worktree_manager", "multimedia_manager"])
         self.assertFalse((bundle / "scripts/factory_launcher.py").exists())
         for command in ("assets", "worktrees", "image-check", "audio-check"):
             result = self.call(bundle, command, "--help")

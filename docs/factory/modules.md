@@ -12,14 +12,14 @@ Keep the original Orchestrator-skills, its project Skills, hooks, workflow, Tier
 | `worker_launcher` | 3 | agent_bridge, worktree_manager | `worker` |
 | `docker_backend` | 4 | worker_launcher | `docker-smoke` (Docker config for `worker`) |
 | `nightly_scheduler` | 5 | docker_backend | `nightly` |
-| `multimedia_manager` | 6 | worktree_manager | `assets`, `image-check`, `audio-check` |
+| `multimedia_manager` | 6 | worktree_manager, agent_bridge | `assets`, `image-check`, `audio-check`, `model-check` |
 | `release_manager` | 7 | core | `release` |
 | `deployment_manager` | 8 | core | `deploy`, `compose-deploy` |
 | `infrastructure_manager` | 9 | core | `infra` |
 | `operations_manager` | 10 | core | `ops` |
 | `control_center` | 11 | core | `control` |
 
-Core includes shared Git validation, scoped diff/state/lock/receipt primitives and Module Manager. Existing project lifecycle Skills are **not replaced or copied** by this bundle. Phase 2 originally added the audio mechanical check; both audio and image checks now belong to multimedia. Media generation remains a manual subscription-surface handoff. Multimedia no longer requires the coding launcher (but does require worktree coordination for publication). Release no longer imports the worktree scheduler or worker launcher: Codemagic operations can be installed independently. Nightly can operate without multimedia; if an existing asset store cannot be read by the optional module, its asset report is explicitly unavailable. The selected Docker build context includes the shared runtime dependency. No new Python packages.
+Core includes shared Git validation, scoped diff/state/lock/receipt primitives and Module Manager. Existing project lifecycle Skills are **not replaced or copied** by this bundle. Phase 2 originally added the audio mechanical check; both audio and image checks now belong to multimedia. Media generation runs only with the generators named in an approved asset manifest. Multimedia no longer requires the coding launcher (but does require worktree coordination for publication). Release no longer imports the worktree scheduler or worker launcher: Codemagic operations can be installed independently. Nightly can operate without multimedia; if an existing asset store cannot be read by the optional module, its asset report is explicitly unavailable. The selected Docker build context includes the shared runtime dependency. No new Python packages.
 
 All module names, file ownership, commands, dependencies and external prerequisites live in the reviewed built-in catalog `scripts/factory_modules.py`. `catalog` and `plan` output machine-readable JSON for the optional local Control Center. They do not accept arbitrary command paths, shell snippets, URLs, third-party module installers, or plugin code. A future plugin system or Web API must independently enforce operator authorization and trusted package verification. Module ID/schema version is not an external package version or provider compatibility guarantee.
 

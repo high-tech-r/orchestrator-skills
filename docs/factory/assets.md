@@ -1,155 +1,152 @@
-# Phase 6 — Subscription multimedia asset pipeline (experimental)
+# 素材の生成と取り込み（試用版）
 
-The factory now handles **images, original instrumental BGM, sound effects,
-ambience and synthetic narration** as explicit asset features. It reuses the
-existing asset-generate/audio-generate Skills, mechanical PCM WAV check,
-worktree coordinator and Gate/Tier workflow. No generation API, paid fallback,
-provider substitution, automatic purchases, network requests or automatic
-approval. No asset generated merely by registering a job.
+絵、音、3Dモデルを**生成し、機械で検査し、作業ブランチに入れる**モジュールです。運用者が発注の一覧（マニフェスト）を一度承認すれば、途中で人がファイルを受け渡す必要はありません。
 
-## Actual generation capability
+```mermaid
+flowchart LR
+    M["発注の一覧を承認<br>（人）"] --> G["生成"]
+    G --> C{"機械の検査<br>寸法・長さ・形式"}
+    C -- 不合格（全部で3回まで） --> G
+    C -- 合格 --> B["作業ブランチに<br>コミット"]
+    B --> R["見た目・音・権利を確認し<br>合流を判断（人）"]
+```
 
-As checked 2026-12-29, official [image generation documentation](https://learn.chatgpt.com/docs/image-generation)
-describes built-in imagegen in Codex CLI/desktop/IDE and included Codex usage
-limits. It does not establish verified headless file acquisition in this
-factory. Official [Sound help](https://help.openai.com/en/articles/20001764-generating-sound-in-chatgpt-and-codex)
-documents original instrumental music, effects, ambience, synthetic speech and
-stereo in paid ChatGPT web/desktop, subject to usage limits; no Sound API.
-No verified headless Sound export route is assumed. **Generation and download
-remain operator-mediated** for both media types. The adapter is deliberately
-offline and only ingests real files returned through approved built-in
-subscription workflows. Account/surface provenance is an operator attestation,
-not automatic billing verification. Disable paid extra usage. If UI does not
-return a downloadable file, mark deferred; don't substitute placeholder
-media, programmatic music or an external model. No actual asset generation
-was requested/performed for this framework change.
+**main への合流、push、権利の判断は自動では行いません。** 機械の検査は形式だけを見ます。
 
-## Pipeline
+## 生成に使えるもの
 
-1. First reuse existing authorized assets where possible. Only request missing
-   original content. Keep project art direction, existing conversion pipeline
-   and provenance documents authoritative.
-2. Operator approves exact feature/base/target, prompt, spec, references and
-   rights notes. Asset feature is separate from code feature. The scheduler
-   records dependencies; pending assets do not stop independent code tasks.
-3. Request a prompt packet. Send it to ChatGPT's built-in generation manually;
-   for image use interactive Codex with explicit imagegen or ChatGPT UI.
-   Only explicitly approved image references may be attached. Sound uses
-   text-only input; original music, effects, ambience or synthetic narration;
-   no protected music reconstruction, artist imitation, singing or voice
-   cloning. Do not reconstruct protected game artwork. No automatic attachment.
-4. Download actual file into private staging; optionally convert through an
-   approved project tool (e.g. PCM WAV or non-interlaced PNG). Record original
-   SHA and conversion note. Store candidate with generated file SHA, source
-   session reference and subscription attestation; do not send local path to
-   unrelated services. Mechanical check fails rather than claiming unknown
-   formats valid. At most three candidate imports per asset; the software
-   cannot enforce the number of generations in ChatGPT UI.
-5. Human visually inspects/listens, checks copyright and consistency, then
-   approves the **exact file SHA** with review evidence. Reject if wrong; a new
-   request is explicit, never automatic.
-6. Publish only when all assets in feature are approved. Trusted coordinator
-   claims asset's feature worktree, copies validated new files to exact paths,
-   stages and checks real Git blob SHA against approved bytes, commits and
-   submits for Gate 2/Tier review. Refuse existing targets, ignored files, Git
-   clean/LFS filters that change bytes, scope drift, or changed candidate.
-   No auto merge/push, no shared backlog mutation. If error after claim,
-   keep workspace and lease/checkpoint evidence for manual reconciliation.
-7. Once independently accepted, dependent code task still needs the accepted
-   asset commit in its base history and an explicit repin/Gate 1 confirmation.
-   The nightly report includes asset status without raw prompts, reference paths,
-   source session IDs or logs. Unrelated work continues.
+必要なものだけを選びます。どれも使わず、手元のファイルを取り込むこともできます。
 
-## Scheduler manifest
+| `generator` | 作れるもの | 必要なもの | お金 | 試した範囲 |
+|---|---|---|---|---|
+| `codex` | 絵、音楽、効果音、環境音、ナレーション | Codex CLI（ChatGPT でログイン） | ChatGPT の定額プランの枠 | 実物で確認（2027-01-02、練習用リポジトリ、絵、曲、効果音を1つずつ） |
+| `command` | 絵、音、3Dモデル | 運用者が用意したプログラム | そのツールによる | 偽のプログラムだけ |
+| `comfyui` | 絵、音、3Dモデル | この PC で動く ComfyUI と、ワークフロー | なし（自分の PC の計算） | 偽のサーバーだけ |
+| `tripo` | 3Dモデル | Tripo の API キー | **従量課金** | 偽のサーバーだけ |
 
-Set kind to asset and provider to chatgpt for this feature, never include it in
-a code launch plan. Existing tasks without kind remain implementation. For
-example, add these task entries to a new approved scheduler manifest (replace
-bases, paths and evidence with actual values):
+- `command` は、ほかのツールをつなぐための共通の口です。社内の API、Blender、別の音楽サービスなどは、短いプログラムを1つ書けばつながります
+- `comfyui` と `tripo` は、よく使われるツールの接続例です。使わなければ何も起きません
+- 生成元は素材ごとに1つです。失敗しても、別の生成元へ自動で切り替えません。クレジットの購入もしません
+- Codex で音を作れるかは、ChatGPT のプランと提供状況で変わります。使えないときは「保留」になり、成功とは報告しません
+
+## 使い方
+
+Codex で絵と曲を作る例です。見本は [assets.example.json](../../templates/factory/assets.example.json)。
+
+1. [作業の振り分け](worktrees.md)の一覧に、素材用の機能を `"kind": "asset"` で登録します。`provider` は生成元に合わせます: `codex` は `chatgpt`、`comfyui` は `comfyui`、`tripo` は `tripo`、`command` と手元のファイルは `other`。
+2. 素材の一覧を、リポジトリの外の非公開の場所に作ります。
+
 ```json
 {
-  "max_parallel": 2,
-  "tasks": [
-    {"id": "F-201", "kind": "asset", "base": "<full SHA>", "tier": "B",
-     "provider": "chatgpt", "depends_on": [], "paths": ["assets/new"],
-     "resources": [], "gate1_evidence": "Reviewed asset design"},
-    {"id": "F-202", "base": "<full SHA>", "tier": "B", "provider": "codex",
-     "depends_on": ["F-201"], "paths": ["src/game"],
-     "resources": [], "gate1_evidence": "Reviewed implementation design"}
+  "assets": [
+    {
+      "id": "A-001", "feature": "F-201", "kind": "image", "target": "assets/new/star.png",
+      "prompt": "Cheerful golden star for a puzzle game.",
+      "rights_notes": "Original", "references": [],
+      "spec": {"width": 512, "height": 512, "alpha": "required"},
+      "automation": {"generator": "codex", "review": "before_merge"}
+    }
   ]
 }
 ```
-Normal scheduler claim/launcher never claims asset tasks. Only the dedicated
-publisher claims them; Tier S design approval and S/A acceptance remain
-mandatory. Existing review queue continues to defer image/audio generation
-jobs rather than pretending they ran. If an asset manifest needs a different
-base/scope after initialization, obtain new approval and use a new factory
-batch; no automatic repin/retry of asset publisher failures.
 
-## Asset manifest
-
-Keep in a private path; example [template](../../templates/factory/assets.example.json).
-Each item includes ID, feature, kind, exact new path, original prompt,
-rights notes, approved references and spec. Image references (0–5) use
-absolute canonical local path and SHA256, checked before emitting prompt
-packet; no audio reference input. Assets must be approved together by feature.
+3. 登録して、実行します。
 
 ```bash
-python3 scripts/factory_assets.py --root "$ROOT" init --manifest /absolute/approved-assets.json
-python3 scripts/factory_assets.py --root "$ROOT" request --asset A-001
-# Send prompt + approved reference images in subscription UI; download actual result.
-python3 scripts/factory_assets.py --root "$ROOT" ingest --asset A-001 \
-  --input /absolute/downloaded.png --surface chatgpt_web \
-  --session-ref "private source identifier" --subscription-only-confirmed
-# If download unavailable, instead:
-python3 scripts/factory_assets.py --root "$ROOT" defer --asset A-001 --reason "Usage cap or file unavailable"
-# Inspect actual candidate, review provenance and mechanical metrics:
-python3 scripts/factory_assets.py --root "$ROOT" approve --asset A-001 \
-  --sha256 "$CHECKED_SHA" --evidence "Visual quality, specifications and rights independently reviewed"
-# Or reject with same SHA/evidence, then explicitly request another candidate.
+python3 scripts/factory_assets.py --root "$ROOT" init --manifest /absolute/assets.json
+python3 scripts/factory_assets.py --root "$ROOT" auto --feature F-201
 python3 scripts/factory_assets.py --root "$ROOT" report
-python3 scripts/factory_assets.py --root "$ROOT" publish --feature F-201 --max-pending-reviews 3
-python3 scripts/factory_scheduler.py --root "$ROOT" report
 ```
 
-For WAV use actual downloadable or locally converted PCM WAV, surface
-chatgpt_web/chatgpt_desktop. If converted, supply both --original and --conversion
-(note explaining conversion) on ingest. Codex interactive is supported for
-images only until Sound CLI behavior is verified. Actual audio generation and
-format conversion are outside this offline script; no alternate model/provider.
-Source session ref and rights notes are private. The repository receives only
-approved media plus normal commit; keep project-specific provenance docs
-updated through the existing approved workflow, not automatic global edits.
+`auto` は、機能の素材を全部作り、検査し、作業ブランチへ1つのコミットとして入れます。終了コードは 0 が提出済み、2 が「何かを待っている」、1 が停止です。同じ機能でもう一度実行しても、二重には入りません。夜間運転は素材の生成を始めません。時間を決めて動かすときは、このコマンドを自分で登録します。
 
-The private candidate store is ROOT/assets/candidates/A-xxx/N/asset.png or
-asset.wav, and ROOT/assets/state.json holds checks and review records.
-No raw data or credentials are sent by the wrapper. Do not edit receipts or
-give workers access to the asset store. Failed imports preserved; crash during
-ingest leaves an explicit ingesting state, not reuse: the operator runs
-`abandon --asset A-xxx --evidence "..."`, which rejects that candidate and allows a
-new request.
-Candidate attempts are bounded; private store is not disk-quota enforced.
+### 人が見るタイミング
 
-## Mechanical quality gates
+`review` で、素材ごとに選びます。
 
-- PNG: 64 MiB file, 4096×4096 max, static non-interlaced 8-bit RGB/RGBA;
-  actual decoded dimensions, valid signature/chunks/CRC/zlib/pixel length,
-  valid filters, visible pixels, actual alpha where requested. Palette,
-  APNG, color-key transparency, interlaced, JPEG/WebP and other formats
-  explicitly unsupported; use approved conversion and recheck. Not a full
-  visual/semantic validator. Alpha required means at least one partially or
-  fully transparent pixel and at least one visible pixel.
-- PCM WAV: reuse [audio gate](audio.md), 128 MiB / 600 s max, sample rate,
-  channels, duration, clipping/peak, RMS. Not true peak/LUFS, loop seam,
-  speech correctness, composition or audio quality certification.
-- User review: verify actual look/content, sound/voice/narration/loop, style,
-  rights, and original provenance; publish only exact approved SHA.
-- Existing Gate 2 and project tests still required. This is not a music
-  generator, legal rights verifier or substitute for human review.
+| 値 | 動き |
+|---|---|
+| `before_merge` | 検査に通れば作業ブランチまで進む。人は合流の前に見る。まだ見ていない素材は、コミット名と `human_review_pending` に残る。見たあとに `approve` で記録する |
+| `before_publish` | 検査のあとで止まる。`approve` で承認するまで、ブランチに入らない |
 
-Tested with real temporary Git repositories and synthetic non-musical PNG/WAV
-fixtures, no subscription calls or new project assets. User WSL2/Docker
-acceptance, actual UI download formats, headless generation and integration
-into a real project remain unverified. Future automatic adapters must use a
-verified subscription-native interface, same spec/receipt gate and no API
-fallback. Do not scrape private endpoints or bypass account limits.
+## 生成元ごとの設定
+
+### Codex
+
+`{"generator": "codex", "review": "..."}` だけです。絵は参照画像を5枚まで渡せます（絶対パスと SHA-256 を承認）。
+
+- Codex は空のフォルダと読み取り専用の環境で動き、プロジェクトの中身は渡しません。API キーも渡しません
+- 受け取るのは、Codex の絵と音の道具が実際に返したファイルだけです。「作りました」という文章は証拠にしません
+- 絵は生成元が大きさを決めるため、指定の寸法へ縮小します。拡大と、縦横比の変更はしません。合わなければ不合格です
+
+### ほかのツール（`command`）
+
+```json
+{"generator": "command", "review": "before_publish",
+ "program": {"path": "/absolute/make_model.py", "sha256": "..."},
+ "env": ["MY_TOOL_KEY"], "seconds": 900, "max_starts": 1}
+```
+
+プログラムは `<path> REQUEST.json OUTPUT` の形で呼ばれます。`REQUEST.json` には種類、指示、仕様、参照画像のパスが入ります。できたファイルを `OUTPUT` に書き、終了コード 0 で終えてください。
+
+- 書いた名前の環境変数だけを渡します。値は一覧に書きません
+- 承認したあとにプログラムが変わると、実行しません
+- **隔離はされません。** 運用者の権限で動くので、中身を確かめたものだけを登録します
+- 有料のツールでは `max_starts` を 1 にし、金額の上限はそのツール側で設定します
+
+### ComfyUI
+
+```json
+{"generator": "comfyui", "review": "before_merge", "url": "http://127.0.0.1:8188",
+ "workflow": {"path": "/absolute/workflow_api.json", "sha256": "..."},
+ "prompt_node": ["6", "text"], "seed_node": ["3", "seed"], "output_node": "9"}
+```
+
+ワークフローは ComfyUI の「API 形式」で書き出します。つなげるのは、同じ PC の ComfyUI だけです。音が圧縮形式で返るときは、WAV への変換に `ffmpeg` を使います。使うモデルのライセンスは、運用者が確かめます。
+
+### Tripo（従量課金）
+
+```json
+{"generator": "tripo", "review": "before_merge", "model": "v3.1-20260211", "max_credits": 60}
+```
+
+一覧のいちばん外側に、合計の上限 `"paid_credits": 300` も書きます。キーは環境変数 `TRIPO_API_KEY` で渡し、記録には残しません。参照画像を1枚付けると、絵から3Dモデルを作ります。
+
+- 1件の見込み（`max_credits`）を足すと合計の上限を超えるときは、**依頼する前に止まります**。`report` の `committed` が使った分、`assumed` がそのうち実際の数が分からず上限で数えた分です
+- `max_credits` は見込みで、Tripo の請求を途中で止めるものではありません。確実な上限は、Tripo に入れておくクレジットの量で決めます
+- 待っている間に止まっても、同じ依頼の続きを待ちます。**二重に依頼しません。** 依頼が届いたか分からないときは止まります。Tripo の画面を確かめて `abandon` で閉じ、請求がなければ `--not-charged` を付けます
+- 検査に落ちたモデルは、承認した回数と合計の上限の中で、もう一度**有料で**作ります。1回だけにしたいときは、合計の上限を1件分にします
+
+## 手で作ったファイルを取り込む
+
+Suno、Blender、外注などで作ったファイルは、`provider` を `other` にし、`automation` を書かずに登録します。
+
+```bash
+python3 scripts/factory_assets.py --root "$ROOT" ingest --asset A-003 \
+  --input /absolute/song.wav --surface operator_supplied --session-ref "作ったツールと日付"
+python3 scripts/factory_assets.py --root "$ROOT" approve --asset A-003 --sha256 "$SHA" --evidence "試聴と権利を確認"
+python3 scripts/factory_assets.py --root "$ROOT" publish --feature F-203
+```
+
+ChatGPT の画面で作るときは、`request` で指示文を出し、`ingest` に `--surface chatgpt_web --subscription-only-confirmed` を付けます。
+
+## 機械の検査
+
+| 種類 | 形式 | 見るもの | 見ないもの |
+|---|---|---|---|
+| 絵 | PNG（8ビット RGB / RGBA、4096×4096 まで） | 壊れていないか、寸法、透過 | 絵の内容、画風 |
+| 音 | WAV（PCM、128 MiB・600秒まで） | 長さ、音量、音割れ、チャンネル | 曲の良し悪し、ループの継ぎ目。[くわしく](audio.md) |
+| 3D | GLB（glTF 2.0、128 MiB まで） | 壊れていないか、三角形の数、大きさ、テクスチャの有無、外部参照がないこと | 形、向き、縮尺、骨組み、動き |
+
+MP3、AAC、WebP、FBX などへの変換は、プロジェクト側の作業です。
+
+## 安全のための決まり
+
+- 既にあるファイルは上書きしません。承認した範囲の外にも書きません
+- 検査したファイルと、コミットされたファイルが同じことを SHA-256 で確かめます
+- 生成は素材1つにつき3回までです。始まったあとに失敗した回も数えます。設定の間違いで始まらなかった回は数えません
+- 回数を使い切っても、手で作ったファイルを `operator_supplied` で取り込めます
+- 途中で止まった素材は `abandon --asset A-xxx --evidence "..."` で閉じます
+- 記録は `ROOT/assets/` に残ります。指示文や取得元が入るので、公開しないでください
+- Tier S は設計の承認が、S / A は合流前の人の確認が必要です。Gate 2 とプロジェクトのテストも、ふだんどおり行います
+- 他人の曲、絵、キャラクター、声をまねる指示は書かないでください。公開前に、生成元の規約と権利を確かめるのは人です

@@ -73,7 +73,7 @@ def result(status: str, detail: str, review: dict[str, Any] | None = None) -> di
 
 
 def run_process(args: list[str], cwd: Path, env: dict[str, str], timeout: int,
-                data: str | None = None) -> tuple[int, bytes, bytes]:
+                data: str | None = None, keep: int = 4096) -> tuple[int, bytes, bytes]:
     """Capture bounded diagnostics; terminate the process group on timeout (WSL/Linux)."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         with subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -89,7 +89,7 @@ def run_process(args: list[str], cwd: Path, env: dict[str, str], timeout: int,
                 raise
             out.seek(0)
             err.seek(0)
-            return proc.returncode, out.read(4096), err.read(4096)
+            return proc.returncode, out.read(keep), err.read(4096)
 
 
 def validate_review(value: Any) -> dict[str, Any]:
