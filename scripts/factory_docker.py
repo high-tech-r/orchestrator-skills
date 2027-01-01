@@ -101,7 +101,7 @@ def scan(root):
             if entries > MAX_FILES:
                 raise FactoryError("Snapshot has too many filesystem entries.")
             path = Path(base) / name
-            relative = wt.path_scope(path.relative_to(root).as_posix())
+            relative = wt.tracked_path(path.relative_to(root).as_posix())
             if secret_path(relative):
                 raise FactoryError("Credential-like or Git metadata path in snapshot.")
             if path.is_symlink() or path.resolve() != path:
@@ -132,7 +132,7 @@ def export_snapshot(source, target):
         try:
             meta, name = entry.split(b"\t", 1)
             mode, _, stage = meta.split()
-            name = wt.path_scope(name.decode("utf-8"))
+            name = wt.tracked_path(name.decode("utf-8"))
         except (ValueError, UnicodeError) as exc:
             raise FactoryError("Invalid tracked file entry.") from exc
         if name.casefold().endswith(".codex/config.toml"):
@@ -153,9 +153,15 @@ def export_snapshot(source, target):
     return scan(target)
 
 
+def test_cache(name):
+    """Files that running Python tests leaves behind; never part of a result."""
+    parts = name.split("/")
+    return ".pytest_cache" in parts or ("__pycache__" in parts and name.endswith(".pyc"))
+
+
 def changes(before, after, scopes):
     changed = sorted(name for name in before.keys() | after.keys()
-                     if before.get(name) != after.get(name))
+                     if before.get(name) != after.get(name) and (name in before or not test_cache(name)))
     for name in changed:
         if wt.protected(name) or not any(wt.within(name, scope) for scope in scopes):
             raise FactoryError("Docker worker changed a path outside the approved scope.")
@@ -290,8 +296,9 @@ class DockerCLI:
 
     def call(self, *args, timeout=20):
         try:
+            # Own session: Ctrl-C or a closed terminal must not cut off a stop or remove.
             p = subprocess.run([*self.prefix, *args], env=self.env, capture_output=True,
-                               timeout=timeout, check=False)
+                               timeout=timeout, check=False, start_new_session=True)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise FactoryError("Docker command unavailable or timed out.") from exc
         if p.returncode:
@@ -322,6 +329,7 @@ class DockerAdapter(launcher.Adapter):
     def __init__(self, backend, provider):
         self.backend = backend
         self.provider = provider
+        self.reason = ""
 
     def authenticate(self, cwd, timeout):
         # Real subscription auth is performed inside the container with that
@@ -330,7 +338,8 @@ class DockerAdapter(launcher.Adapter):
             self.backend.check_egress()
             self.backend.check_volume(self.provider)
             return True
-        except (FactoryError, ValueError, OSError):
+        except (FactoryError, ValueError, OSError) as exc:
+            self.reason = "Docker environment check failed, not the login: " + str(exc)
             return False
 
     def result(self, directory):

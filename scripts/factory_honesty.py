@@ -7,6 +7,7 @@ worker added count. This is a syntax check, not proof that code is honest.
 """
 from collections import Counter
 import importlib.util
+import io
 import json
 from pathlib import Path
 import re
@@ -15,6 +16,7 @@ import signal
 import subprocess
 import sys
 import time
+import tokenize
 
 from factory_worktree import FactoryError
 
@@ -36,6 +38,14 @@ TEST_FILE = re.compile(r"(^|/)(tests?|spec|__tests__)/|(_test|\.test|\.spec|_spe
 STRINGS = r"""'''.*?'''|\"\"\".*?\"\"\"|(?<!\w)r'[^'\n]*'|(?<!\w)r"[^"\n]*"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
 C_TOKENS = re.compile(r"(?P<comment>//[^\n]*|/\*.*?\*/)|`(?:\\.|[^`\\])*`|" + STRINGS, re.DOTALL)
 RUBY_TOKENS = re.compile(r"""(?P<comment>(?m:^|(?<=\s))\#[^\n]*)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""", re.DOTALL)
+
+
+# Real catch blocks and `.catch(callback {`; in `.catch(handler)` the next brace is unrelated.
+PARENS = r"\((?:[^()]|\([^()]*\)){0,2000}\)"
+CATCH = re.compile(
+    r"(?P<body>(?<!\.)\bcatch\b\s*(?:" + PARENS + r"\s*(?:when\s*" + PARENS + r"\s*)?)?\{"
+    r"|\bcatch\b\s*(?:<[^<>()]*>\s*)?\(\s*(?:async\b\s*)?(?:function\b\s*[\w$]*\s*" + PARENS + r"|" + PARENS + r"|[\w$]+)"
+    r"\s*(?:use\s*" + PARENS + r"\s*)?(?::[^={}]*)?(?:=>\s*)?\{)|\bcatch\b")
 
 
 class HonestyRejected(FactoryError):
@@ -61,6 +71,33 @@ def blank(tokens, content, strings):
             return " " + lines
         return '""' + lines if strings else match.group()
     return tokens.sub(replace, content)
+
+
+def catch_bodies(code):
+    """Leave the word `catch` only where a body follows; keep line numbers."""
+    return CATCH.sub(lambda m: "handled" if m.group("body") is None else "catch {" + "\n" * m.group().count("\n"), code)
+
+
+def python_lines(content):
+    """Lines without comments, and with an `except` clause over several lines joined into one."""
+    lines = content.split("\n")
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(content).readline))
+    except (tokenize.TokenError, SyntaxError):  # not valid Python 3: still check what is visible
+        return [re.sub(r"\s#.*$", "", line) for line in lines]
+    for token in tokens:
+        if token.type == tokenize.COMMENT:
+            row, column = token.start
+            lines[row - 1] = lines[row - 1][:column].rstrip()
+    for index, token in enumerate(tokens):
+        if token.type != tokenize.NAME or token.string != "except":
+            continue
+        end = next((t.start[0] for t in tokens[index:] if t.string == ":"), token.start[0])
+        first = token.start[0]
+        if end > first:
+            lines[first - 1] = " ".join([lines[first - 1]] + [x.strip() for x in lines[first:end]])
+            lines[first:end] = [""] * (end - first)
+    return lines
 
 
 def dart_silent_catch(detector, code):
@@ -110,13 +147,13 @@ def findings(detector, path, test_file=False):
     suffix = path.suffix.lower()
     text = content
     if suffix == ".py":
-        found = detector.check_python_silent_except(content.split("\n"))
+        found = detector.check_python_silent_except(python_lines(content))
     else:
         tokens = RUBY_TOKENS if suffix == ".rb" else C_TOKENS
         text, code = blank(tokens, content, strings=False), blank(tokens, content, strings=True)
         found = (dart_silent_catch(detector, code) if suffix == ".dart"
                  else ruby_silent_rescue(detector, code.split("\n")) if suffix == ".rb"
-                 else detector.check_brace_silent_catch(code, code.split("\n")))
+                 else detector.check_brace_silent_catch(catch_bodies(code), code.split("\n")))
     if not test_file:  # tests send invalid headers on purpose
         # `if (token != null)` is the guard, not the mistake.
         found = found + detector.check_bearer_nullish(

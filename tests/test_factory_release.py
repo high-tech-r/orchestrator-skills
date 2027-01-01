@@ -156,14 +156,26 @@ class ReleaseTests(unittest.TestCase):
     def test_verify_source_pin_and_remote_tag(self):
         p=sample(workflow_sha256=hashlib.sha256(b'workflow').hexdigest())
         ref='refs/tags/'+p['tag']
-        def git_text(repo,*args):
+        def git_text(repo,*args,agent=False):
             if args[0]=='remote': return 'git@github.com:owner/game.git'
             if args[0]=='rev-parse': return p['commit']
-            if args[0]=='ls-remote': return p['commit']+'\t'+ref
+            if args[0]=='ls-remote':
+                self.assertTrue(agent)  # an SSH key may live only in the agent
+                return p['commit']+'\t'+ref
             raise AssertionError(args)
         with patch.object(release.wt,'verify_repo'), patch.object(release.wt,'clean',return_value=True), patch.object(release.wt,'git',return_value=b'workflow'), patch.object(release.wt,'git_text',side_effect=git_text):
             release.verify_source(Path('/repo'),self.root,p)
             with self.assertRaises(FactoryError): release.verify_source(Path('/repo'),self.root,sample())
+
+    def test_wrong_build_id_does_not_block_all_later_releases(self):
+        self.approve(); self.start(); self.api.status.side_effect=FactoryError('HTTP 404')
+        with self.assertRaises(FactoryError): release.poll(self.record,self.api)
+        with self.assertRaises(FactoryError): release.reconcile(self.record,'build2','')
+        release.reconcile(self.record,'build2','operator found the typo')
+        self.assertEqual((self.record['state'],self.record['build_id']),('running','build2'))
+        release.withdraw(self.record,'operator confirmed the build was deleted')
+        self.assertEqual(self.record['state'],'withdrawn')
+        self.assertEqual(self.record['events'][-1]['action'],'operator_withdrew_confirmed_no_active_build')
 
 
 if __name__ == '__main__': unittest.main()

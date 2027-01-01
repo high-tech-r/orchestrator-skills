@@ -106,7 +106,8 @@ python3 scripts/factory_scheduler.py --root "$ROOT" report
 ```
 
 A stop is a request, not confirmation of termination. It is observed on the
-supervisor's next polling cycle. The supervisor signals its own live process
+supervisor's next polling cycle. Closing the terminal (SIGHUP) or a plain kill
+(SIGTERM) of the supervisor works like a stop of all workers. The supervisor signals its own live process
 group (TERM then KILL if still present), waits for the leader, and preserves
 dirty edits. Never signal a PID from a stale report. An abrupt supervisor
 SIGKILL, machine shutdown, escaped subprocess, or failed termination requires
@@ -126,12 +127,14 @@ scheduler block/resume. Do not clear locks or kill arbitrary PIDs automatically.
   CLI arguments, forced hook trust, auto-upgrade of permission mode or escalation.
 - Monitor process, time, stop markers and log size (4 MiB per stream, checked by
   polling; not a hard quota). Nonzero CLI exit holds new starts for that provider
-  for this batch; already-running tasks finish or hit their own limits. A worker
+  for this batch; already-running tasks finish or hit their own limits. Exception:
+  Claude reaching its turn limit ends only that task (`turn_limit`). A worker
   can report provider_unavailable or blocked. No guessing quota-reset times.
 - Only schema-valid ready result with successful CLI execution is eligible for
   checkpoint. Claude permission denials or missing denial receipts block.
   Coordinator verifies unchanged branch/HEAD/index, allowed tracked/untracked
-  regular paths; stages exact paths and commits using existing Git hooks. It then
+  regular paths; stages exact paths and commits. Native workers: with the existing
+  Git hooks. Docker workers: without them (see docker.md). It then
   validates full base-to-HEAD diff and clean worktree via scheduler submit.
   No ignored files are staged; ignored effects, other files and commands outside
   the worktree are not audited here. A rejected result or dirty checkpoint is
@@ -151,7 +154,8 @@ scheduler block/resume. Do not clear locks or kill arbitrary PIDs automatically.
 
 Run reports contain task statuses and provider holds, not raw CLI content or
 credentials. Private per-task stdout/stderr, schema and (Codex) result files
-live in ROOT/runs/RUN_ID. They may contain sensitive project details; do not
+live in ROOT/runs/RUN_ID. TASK-errors.txt there and the block reason state why a
+start or result was refused. They may contain sensitive project details; do not
 commit or publish them. The report is replaced atomically. Exit 0 means all
 selected tasks submitted, 2 means incomplete/review or intervention needed,
 1 means invalid launch/failure; Ctrl-C returns 130. Submissions always need

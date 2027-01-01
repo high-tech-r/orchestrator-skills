@@ -111,7 +111,7 @@ def scoped_dirty(path, scopes):
         if entry[:3] not in (b" M ", b" D ", b"?? "):
             raise FactoryError("Unsupported worktree change; inspect manually.")
         try:
-            name = wt.path_scope(entry[3:].decode("utf-8"))
+            name = wt.tracked_path(entry[3:].decode("utf-8"))
         except UnicodeError as exc:
             raise FactoryError("Invalid changed filename.") from exc
         if wt.protected(name) or not any(wt.within(name, scope) for scope in scopes):
@@ -123,7 +123,7 @@ def scoped_dirty(path, scopes):
             raise FactoryError("Only regular file changes may be checkpointed.")
         # Existing tracked symlinks/submodules must not be deleted/modified either.
         if entry[:3] != b"?? ":
-            mode = wt.git(path, "ls-files", "--stage", "--", name).split(b" ", 1)[0]
+            mode = wt.git(path, "--literal-pathspecs", "ls-files", "--stage", "--", name).split(b" ", 1)[0]
             if mode not in (b"100644", b"100755"):
                 raise FactoryError("Unsupported tracked file mode.")
         names.append(name)

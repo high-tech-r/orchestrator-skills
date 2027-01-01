@@ -6,6 +6,7 @@ never approve design/Gate 2, merge, push, or fall back to another provider.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import importlib.util
@@ -18,6 +19,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import agent_bridge as bridge
@@ -152,8 +154,38 @@ def stopped(folder, task_id=None):
 def result_value(value):
     if not isinstance(value, dict) or set(value) != {"status", "detail"} or value["status"] not in SCHEMA["properties"]["status"]["enum"]:
         raise FactoryError("Invalid worker result.")
-    scheduler.nonempty(value["detail"])
-    return value
+    detail = value["detail"]
+    if isinstance(detail, str) and len(detail) > 1000:  # a long summary is no reason to lose the work
+        detail = detail[:999] + "…"
+    scheduler.nonempty(detail)
+    return {**value, "detail": detail}
+
+
+def turn_limited(worker):
+    """Claude ended at its own turn limit: a large task, not a login or allowance problem."""
+    if worker.claim.get("provider") != "claude":
+        return False
+    try:
+        envelope = scheduler.read_json(worker.directory / "stdout.log", MAX_LOG)
+    except (FactoryError, OSError, ValueError):
+        return False  # no readable envelope: treated as the CLI failure it already is
+    return isinstance(envelope, dict) and envelope.get("subtype") == "error_max_turns"
+
+
+@contextmanager
+def stop_signals():
+    """Closing the terminal or a plain kill must stop the workers like an operator stop."""
+    received = []
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(number) != signal.SIG_IGN:  # keep nohup working
+                previous[number] = signal.signal(number, lambda n, _: received.append(n))
+    try:
+        yield lambda: bool(received)
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
 
 
 class Adapter:
@@ -233,7 +265,7 @@ def prompt(claim, task, item):
     )
 
 
-def checkpoint(root, state, claim, detail):
+def checkpoint(root, state, claim, detail, hooks=True):
     task, record = scheduler.running_record(state, claim["id"], claim["lease"])
     repo = Path(state["repo"])
     path = Path(claim["worktree"])
@@ -241,9 +273,14 @@ def checkpoint(root, state, claim, detail):
         raise FactoryError("Worker changed HEAD; manual inspection required.")
     paths = scoped_dirty(path, task["paths"])
     if paths:
-        # Exact validated paths only, no git add -A, hooks remain enabled.
+        # Exact validated paths only, no git add -A. Project hooks stay enabled for native
+        # workers. After an isolated worker they would run its files here, on the host.
         wt.git(path, "--literal-pathspecs", "add", "--", *paths)
-        wt.git(path, "commit", "-m", "Factory checkpoint " + claim["id"])
+        commit = ["commit", "-m", "Factory checkpoint " + claim["id"]]
+        if hooks:
+            wt.git(path, *commit)
+        else:
+            wt.git(path, "-c", "core.hooksPath=/dev/null", *commit, agent=True)
     head = wt.verify_checkout(repo, root, claim["id"], task["base"])
     scheduler.submit(root, state, claim["id"], claim["lease"], head, detail)
 
@@ -306,6 +343,12 @@ def block(root, claim, reason):
 
 
 def supervise(root, plan, folder, backend=None, stop_requested=None):
+    with stop_signals() as signalled:
+        return run_batch(root, plan, folder, backend,
+                         lambda: signalled() or (stop_requested is not None and stop_requested()))
+
+
+def run_batch(root, plan, folder, backend, stop_requested):
     deadline = time.monotonic() + plan["batch_seconds"]
     report = {"run_id": folder.name, "status": "running", "tasks": {k: "pending" for k in plan["tasks"]},
               "provider_holds": [], "started": 0}
@@ -314,7 +357,7 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
     attempted = set()
 
     def halt(task_id=None):
-        if stop_requested is not None and stop_requested():
+        if stop_requested():
             fd = os.open(folder / "stop", os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
             os.close(fd)
         return stopped(folder, task_id)
@@ -328,6 +371,15 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
         report["provider_holds"] = sorted(held)
         atomic_json(folder / "report.json", report)
 
+    def explain(task_id, problem):
+        """Keep the cause in the private run folder and return it for the block reason."""
+        text = (type(problem).__name__ + ": " + str(problem)) if isinstance(problem, Exception) else problem
+        if not isinstance(text, str) or not text:
+            return ""
+        with (folder / (task_id + "-errors.txt")).open("a", encoding="utf-8") as out:
+            out.write(text + "\n")
+        return " Cause: " + text[:500]
+
     save()
     print(json.dumps({"run_id": folder.name, "report": str(folder / "report.json")}), flush=True)
     normal = False
@@ -340,6 +392,7 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
                 if outcome is None:
                     continue
                 worker.terminate()
+                cause = ""
                 # If termination cannot be confirmed, leave the lease running.
                 if outcome == "exited" and backend is not None:
                     try:
@@ -349,6 +402,7 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
                             continue
                     except (FactoryError, OSError, ValueError) as exc:
                         outcome = getattr(exc, "outcome", "checkpoint_or_result_rejected")
+                        cause = explain(task_id, exc)
                 del active[task_id]
                 if outcome in ("exited", "checked"):
                     try:
@@ -358,7 +412,9 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
                                 note = (backend.collect(worker, root, state, lambda: interruption(task_id))
                                         if backend is not None else None)
                                 checkpoint(root, state, worker.claim, "Worker reported ready; private run " + folder.name
-                                           + "/" + task_id + "; independently verify tests and Gate 2." + (" " + note if note else ""))
+                                           + "/" + task_id + "; independently verify tests and Gate 2." + (" " + note if note else "")
+                                           + ("" if backend is None else " Project Git hooks were not run on this commit."),
+                                           hooks=backend is None)
                             report["tasks"][task_id] = "submitted"
                             continue
                         if value["status"] == "provider_unavailable":
@@ -366,9 +422,13 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
                         outcome = value["status"]
                     except (FactoryError, OSError, ValueError) as exc:
                         outcome = getattr(exc, "outcome", "checkpoint_or_result_rejected")
+                        cause = explain(task_id, exc)
                 elif outcome == "cli_failed":
-                    held.add(worker.claim["provider"])
-                block(root, worker.claim, "Launcher: " + outcome + "; inspect private run " + folder.name + "/" + task_id)
+                    if turn_limited(worker):
+                        outcome = "turn_limit"
+                    else:
+                        held.add(worker.claim["provider"])
+                block(root, worker.claim, "Launcher: " + outcome + "; inspect private run " + folder.name + "/" + task_id + "." + cause)
                 report["tasks"][task_id] = outcome
             save()
             if halt() or time.monotonic() >= deadline:
@@ -414,6 +474,7 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
                     if remaining <= 0 or not adapter.authenticate(folder, min(15, remaining)):
                         held.add(task["provider"])
                         report["tasks"][task_id] = "subscription_auth_unconfirmed"
+                        explain(task_id, getattr(adapter, "reason", ""))
                         launched = True
                     elif not halt(task_id) and time.monotonic() < deadline:
                         item = plan["tasks"][task_id]
@@ -433,7 +494,8 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
                                 report["tasks"][task_id] = "stopped"
                             elif not adapter.authenticate(Path(claim["worktree"]), min(15, max(0.1, deadline - time.monotonic()))):
                                 held.add(task["provider"])
-                                block(root, claim, "Subscription authentication not confirmed in worker checkout.")
+                                block(root, claim, "Subscription authentication not confirmed in worker checkout."
+                                      + explain(task_id, getattr(adapter, "reason", "")))
                                 report["tasks"][task_id] = "subscription_auth_unconfirmed"
                             elif halt(task_id) or time.monotonic() >= deadline:
                                 block(root, claim, "Launcher stopped before worker start.")
@@ -452,9 +514,10 @@ def supervise(root, plan, folder, backend=None, stop_requested=None):
                                         active[task_id] = worker
                                 if task_id in active:
                                     report["tasks"][task_id] = "running"
-                        except (FactoryError, OSError):
+                        except (FactoryError, OSError) as exc:
+                            cause = explain(task_id, exc)
                             if claim is not None:
-                                block(root, claim, "Launcher could not start worker; inspect checkpoint.")
+                                block(root, claim, "Launcher could not start worker; inspect checkpoint." + cause)
                             report["tasks"][task_id] = "launch_rejected"
                         launched = True
             if not active and not launched:

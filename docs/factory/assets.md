@@ -125,7 +125,9 @@ The private candidate store is ROOT/assets/candidates/A-xxx/N/asset.png or
 asset.wav, and ROOT/assets/state.json holds checks and review records.
 No raw data or credentials are sent by the wrapper. Do not edit receipts or
 give workers access to the asset store. Failed imports preserved; crash during
-ingest leaves an explicit ingesting state for operator recovery, not reuse.
+ingest leaves an explicit ingesting state, not reuse: the operator runs
+`abandon --asset A-xxx --evidence "..."`, which rejects that candidate and allows a
+new request.
 Candidate attempts are bounded; private store is not disk-quota enforced.
 
 ## Mechanical quality gates

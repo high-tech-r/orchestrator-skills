@@ -93,6 +93,7 @@ def main():
     provider = sys.argv[1]
     adapter = Adapter(provider)
     adapter.env["DISABLE_UPDATES"] = "1"
+    adapter.env["PYTHONDONTWRITEBYTECODE"] = "1"  # subscription_env drops the image setting
     proxy = proxy_env(os.environ.get("FACTORY_EGRESS_PROXY"))
     if proxy is None:
         print("Approved egress proxy not configured for worker container.", file=sys.stderr)

@@ -130,6 +130,14 @@ supervised while it runs.
   changed files, such as Go, templates and SQL, are listed as not covered, and the
   submission states how many.
 
+New Python test caches (`__pycache__/*.pyc`, `.pytest_cache`) are ignored and never
+imported.
+
+The project's Git hooks are also not run on the checkpoint commit of a Docker
+worker: a hook such as `npm test` would execute the worker's files on the host,
+outside the container. The submission says so. Run those checks yourself, in an
+environment you trust for it, before accepting the task.
+
 This is a pattern check, not proof. It cannot see a false success message, and a
 block that merely mentions a word like log or error passes. Gate 2 and review
 remain required. Natively started workers (without Docker) do not get this check.

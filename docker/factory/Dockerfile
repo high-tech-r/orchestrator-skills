@@ -17,6 +17,8 @@ RUN test "$WORKER_UID" -gt 0 && test "$WORKER_GID" -gt 0 && \
     mkdir -p /home/factory/.codex /workspace /exchange /opt/factory && \
     chown "$WORKER_UID:$WORKER_GID" /home/factory /home/factory/.codex /workspace /exchange && chmod 0700 /home/factory /home/factory/.codex
 COPY scripts/agent_bridge.py scripts/factory_launcher.py scripts/factory_scheduler.py scripts/factory_worktree.py scripts/factory_common.py scripts/factory_container_worker.py scripts/factory_egress_proxy.py /opt/factory/
+# An installed bundle and a strict umask keep files owner-only; the worker is not root.
+RUN chmod 0644 /opt/factory/*.py
 ENV HOME=/home/factory CODEX_HOME=/home/factory/.codex DISABLE_UPDATES=1 PYTHONDONTWRITEBYTECODE=1
 USER ${WORKER_UID}:${WORKER_GID}
 WORKDIR /workspace

@@ -644,6 +644,7 @@ class DockerTests(unittest.TestCase):
                 self.assertEqual(list(cwd.iterdir()), [])
                 self.assertEqual({k: adapter.env[k] for k in container_worker.CLAUDE_ENV}, container_worker.CLAUDE_ENV)
                 self.assertEqual(adapter.env["HTTPS_PROXY"], docker.PROXY_URL)
+                self.assertEqual(adapter.env["PYTHONDONTWRITEBYTECODE"], "1")
                 return True
             adapter.authenticate.side_effect = authenticate
             adapter.command.return_value = ["/usr/local/bin/claude", "-p"]
@@ -1165,7 +1166,54 @@ class DockerTests(unittest.TestCase):
                 self.assertEqual(backend.collect.call_count, polls[-1] == "checked")
                 record = json.dumps(scheduler.read_json(self.root / "state.json"))
                 self.assertEqual("coverage note" in record, expected == "submitted")
+                self.assertEqual("Git hooks were not run" in record, expected == "submitted")
                 self.assertIn(expected, record)
+
+    def test_bracket_routes_and_python_caches(self):
+        (self.repo / "src/[id]").mkdir()
+        outcome, host, _ = self.collect_files(
+            {"src/[id]/page.tsx": "export const b = 2\n", "src/a.txt": "done"}, {"src/[id]/page.tsx": "export const a = 1\n"})
+        self.assertIn("Swallowed-error check", outcome)
+        self.assertEqual((host / "src/[id]/page.tsx").read_text(), "export const b = 2\n")
+        before = {"src/a.py": 1, "src/__pycache__/kept.pyc": 1}
+        after = {"src/a.py": 2, "src/__pycache__/kept.pyc": 2, "src/__pycache__/a.cpython-312.pyc": 1,
+                 "tests/__pycache__/t.pyc": 1, ".pytest_cache/v/x": 1}
+        self.assertEqual(docker.changes(before, after, ["src"]), ["src/__pycache__/kept.pyc", "src/a.py"])
+        with self.assertRaises(wt.FactoryError):  # other files in such a folder are still out of scope
+            docker.changes({}, {"tests/__pycache__/run.sh": 1}, ["src"])
+
+    def test_environment_failure_is_not_called_a_login_problem(self):
+        backend = Mock()
+        backend.check_egress.side_effect = wt.FactoryError("proxy is not running")
+        adapter = docker.DockerAdapter(backend, "codex")
+        self.assertFalse(adapter.authenticate(self.home, 1))
+        self.assertIn("proxy is not running", adapter.reason)
+
+    def test_image_files_are_readable_by_the_worker(self):
+        text = (Path(docker.__file__).parents[1] / "docker/factory/Dockerfile").read_text()
+        self.assertLess(text.index("COPY scripts/"), text.index("RUN chmod 0644 /opt/factory/*.py"))
+        self.assertLess(text.index("RUN chmod 0644"), text.index("USER ${WORKER_UID}"))
+
+    def test_commented_python_and_catch_callbacks(self):
+        honesty = docker.honesty
+        detector = honesty.load_detector()
+        cases = {"a.py": ((1, "try:\n    f()\nexcept ValueError:\n    pass  # ignore"), (1, "try:\n    f()\nexcept (\n    A,  # one\n    B,\n):\n    pass"),
+                          (1, "try:\n    f()\nexcept A:\n    # log later\n    return None  # raise?"), (1, "print 'old'\ntry:\n    f()\nexcept A:\n    pass # x"),
+                          (0, "try:\n    f()\nexcept (A,\n        B):\n    raise  # again"), (0, "x = \"\"\"\nexcept A:\n\"\"\"\ny = 'a # b'")),
+                 "a.ts": ((0, "p.catch(report);\nconst noop = () => {};"), (0, "p.catch(() => fallback());\nclass A {}"), (0, "p.catch((e) => { report(e); throw e; })"),
+                          (1, "p.catch(() => {})"), (1, "p.catch(async (e: Error): Promise<void> => {\n})"), (1, "p.catch(function (e) { return null; })"),
+                          (1, "p.catch(e => {})"), (1, "p.catch(({ message }) => {})"), (1, "p.catch(report);\ntry { a() } catch (e) {}")),
+                 "a.cs": ((1, "try { F(); } catch (E e) when (e.Code == 1) { }"), (0, "try { F(); } catch (E e) when (Ok(e)) { throw; }")),
+                 "a.java": ((1, "try { f(); } catch (A | B e) {}"),), "a.php": ((1, "$p->catch(function ($e) use ($x) {});"), (1, "try { f(); } catch (\\E $e) {}"))}
+        for name, group in cases.items():
+            for expected, source in group:
+                path = self.home / name
+                path.write_text(source + "\n")
+                with self.subTest(source=source):
+                    self.assertEqual(len(honesty.findings(detector, path)), expected)
+        path = self.home / "a.ts"
+        path.write_text("p.catch(\n  report);\n\ntry { a() } catch (e) {}\n")
+        self.assertEqual(honesty.findings(detector, path)[0][0], 4)
 
 
 if __name__ == "__main__":

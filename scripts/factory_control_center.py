@@ -31,9 +31,11 @@ KINDS = {
 TASK = {"pending", "provisioning", "running", "blocked", "submitted", "accepted", "provision_failed"}
 WORKER = TASK | {"finished", "interrupted", "recovery_required", "provider_busy", "provider_held",
                  "review_limit", "subscription_auth_unconfirmed", "stopped", "launch_rejected",
-                 "cli_failed", "provider_unavailable", "timed_out", "design_approval_required"}
+                 "cli_failed", "turn_limit", "provider_unavailable", "timed_out", "design_approval_required",
+                 "log_limit", "checkpoint_or_result_rejected", "honesty_review_required", "honesty_check_unavailable",
+                 "import_incomplete", "egress_changed"}
 NIGHTLY = {"starting", "finished", "failed", "recovery_required"}
-ASSET = {"requested", "awaiting_generation", "deferred", "review_pending", "approved", "rejected", "submitted"}
+ASSET = {"requested", "awaiting_generation", "ingesting", "deferred", "review_pending", "approved", "rejected", "submitted"}
 RELEASE = {"draft", "approved", "starting", "running", "cancel_requested", "start_uncertain",
            "build_finished", "build_failed", "test_verified", "production_approved", "store_submitted", "released", "withdrawn"}
 DEPLOY = {"draft", "approved", "dispatching", "dispatch_uncertain", "running", "cancel_requested",

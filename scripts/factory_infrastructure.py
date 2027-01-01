@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -28,6 +29,7 @@ BASE = {"id", "engine", "executable", "executable_sha256", "commit", "directory"
 STATES = {"draft", "planning", "planned", "no_changes", "check_completed", "blocked", "approved", "applying", "applied_unverified", "verified", "recovery_required", "withdrawn"}
 MAX_OUTPUT = 16 * 1024 * 1024
 MAX_SOURCE_FILES = 10000
+GRACE_SECONDS = 300  # after an interrupt an engine finishes resources in progress
 MAX_SOURCE_BYTES = 256 * 1024 * 1024
 
 
@@ -171,6 +173,19 @@ def verify_source(repo, root, value):
     return work, fingerprint(tracked)
 
 
+def interrupt(process):
+    """Ask once, so that the engine can save its state and release its lock; then force."""
+    process.send_signal(signal.SIGINT)
+    try:
+        process.wait(GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        pass  # forced below; the caller reports the operation as uncertain
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+
 class Engine:
     def __init__(self,value,work,root):
         self.value=value;self.work=work;self.root=root
@@ -186,10 +201,17 @@ class Engine:
         # Saved logs are private, exclusive, no arbitrary caller path.
         with tempfile.TemporaryFile(dir=self.root) as out, tempfile.TemporaryFile(dir=self.root) as err:
             try:
-                p=subprocess.run([self.value["executable"],*args],cwd=self.work,env=self.env,stdin=subprocess.DEVNULL,
-                                 stdout=out,stderr=err,timeout=self.value["timeout_seconds"],check=False)
-            except (OSError,subprocess.TimeoutExpired):
+                # Own session: a second interrupt from the terminal would make the engine give up at once.
+                p=subprocess.Popen([self.value["executable"],*args],cwd=self.work,env=self.env,stdin=subprocess.DEVNULL,
+                                   stdout=out,stderr=err,start_new_session=True)
+            except OSError:
                 raise FactoryError("Engine operation unavailable/uncertain; inspect backend/host.") from None
+            try: p.wait(self.value["timeout_seconds"])
+            except subprocess.TimeoutExpired:
+                interrupt(p)
+                raise FactoryError("Engine exceeded its time limit and was interrupted; inspect backend/host.") from None
+            except BaseException:
+                interrupt(p); raise
             out.seek(0); err.seek(0); body=out.read(MAX_OUTPUT+1); errors=err.read(MAX_OUTPUT+1)
             if len(body)>MAX_OUTPUT or len(errors)>MAX_OUTPUT: raise FactoryError("Engine output over limit; reconcile.")
             if log is not None:

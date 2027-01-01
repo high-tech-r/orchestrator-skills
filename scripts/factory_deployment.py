@@ -124,7 +124,7 @@ def verify_source(repo, root, value):
     raw = wt.git(repo, "show", value["commit"] + ":" + WORKFLOW_PATH)
     if hashlib.sha256(raw).hexdigest() != value["workflow_sha256"]:
         raise FactoryError("Workflow digest mismatch.")
-    lines = wt.git_text(repo, "ls-remote", "--tags", "origin", ref, ref + "^{}").splitlines()
+    lines = wt.git_text(repo, "ls-remote", "--tags", "origin", ref, ref + "^{}", agent=True).splitlines()
     entries = dict((r, sha) for sha, r in (line.split("\t") for line in lines))
     if ref not in entries or entries.get(ref + "^{}", entries[ref]) != value["commit"]:
         raise FactoryError("Remote tag moved or missing.")
@@ -234,8 +234,10 @@ def cancel(root, record, api):
 
 
 def reconcile(record, rid, evidence):
-    require(record, "dispatching", "dispatch_uncertain")
+    # Also from running: a mistyped or deleted run ID can never be polled to an end.
+    require(record, "dispatching", "dispatch_uncertain", "running", "cancel_requested")
     record["run_id"] = run_id(rid)
+    record["provider_status"] = record["provider_conclusion"] = None
     event(record, "operator_matched_exact_run", evidence)
     record["state"] = "running"
 
@@ -264,7 +266,7 @@ def approve_production(record, evidence):
 def withdraw(record, evidence):
     # In uncertain cases operator must positively reconcile no running job or
     # unaccounted deployment/rollback effects; preserve original receipt.
-    require(record, "draft", "approved", "dispatching", "dispatch_uncertain", "workflow_failed", "workflow_succeeded", "staging_verified", "production_approved")
+    require(record, "draft", "approved", "dispatching", "dispatch_uncertain", "running", "cancel_requested", "workflow_failed", "workflow_succeeded", "staging_verified", "production_approved")
     event(record, "operator_withdrew_reconciled_no_unaccounted_side_effects", evidence)
     record["state"] = "withdrawn"
 

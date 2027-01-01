@@ -156,6 +156,13 @@ def apply(root, state, cfg, candidate, docker):
         state["phase"] = "ready"
     except UncertainDocker:
         state["phase"] = "recovery_required"  # daemon might still be applying; never race it
+        if not up_attempted:
+            # Only the download was slow: the service was never touched.
+            try:
+                if docker.healthy(previous, old_id):
+                    result["status"], state["phase"] = "unchanged", "ready"
+            except (FactoryError, OSError, ValueError, KeyError, TypeError) as exc:
+                print(f"Baseline could not be confirmed: {exc}", file=sys.stderr)
     except (FactoryError, OSError, ValueError, KeyError, TypeError):
         try:
             if up_attempted:
@@ -174,12 +181,29 @@ def apply(root, state, cfg, candidate, docker):
     return result
 
 
+def reconcile(root, state, cfg, image, evidence, docker):
+    """Operator inspected the host: record which of the two known images really runs."""
+    if state.get("schema") != 1 or state.get("phase") not in ("applying", "recovery_required") or state.get("config_fingerprint") != deployment.fingerprint(cfg):
+        raise FactoryError("Nothing to reconcile, or config drift.")
+    common.nonempty(evidence)
+    result = state["last_receipt"]
+    if image not in (result["previous_image"], result["image"]):
+        raise FactoryError("Only the previous or the attempted image can be reconciled.")
+    if not docker.healthy(image, docker.image_id(image)):
+        raise FactoryError("That image is not running and healthy; nothing recorded.")
+    result.update(status="reconciled", observed_image=image, evidence=evidence)
+    state["current_image"], state["phase"] = image, "ready"
+    common.write_state(root, state)
+    return result
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, required=True); p.add_argument("--config", type=Path, required=True)
     sub = p.add_subparsers(dest="command", required=True)
     a = sub.add_parser("init"); a.add_argument("--image", required=True); a.add_argument("--operator-confirmation", action="store_true", required=True)
     a = sub.add_parser("apply"); a.add_argument("--id", required=True); a.add_argument("--image", required=True); a.add_argument("--commit", required=True); a.add_argument("--run-id", type=int, required=True); a.add_argument("--operator-confirmation", action="store_true", required=True)
+    a = sub.add_parser("reconcile", help="After inspecting the host: no Docker operation is still running."); a.add_argument("--image", required=True); a.add_argument("--evidence", required=True); a.add_argument("--operator-confirmation", action="store_true", required=True)
     sub.add_parser("report")
     args = p.parse_args(argv)
     try:
@@ -188,6 +212,8 @@ def main(argv=None):
         with common.launcher_lock(args.root):
             state = common.read_json(args.root / "state.json")
             if args.command == "report": print(json.dumps(state, ensure_ascii=False)); return 0
+            if args.command == "reconcile":
+                print(json.dumps(reconcile(args.root, state, cfg, image_for(cfg, args.image), args.evidence, docker), ensure_ascii=False)); return 0
             candidate = {"deployment_id": deployment.identifier(args.id), "environment": "staging", "image": image_for(cfg, args.image),
                          "commit": deployment.match(args.commit, r"[a-f0-9]{40}", "commit"), "run_id": deployment.run_id(args.run_id)}
             result = apply(args.root, state, cfg, candidate, docker)

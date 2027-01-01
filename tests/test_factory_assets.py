@@ -205,5 +205,17 @@ class AssetTests(unittest.TestCase):
         with self.assertRaisesRegex(wt.FactoryError,"already exists"):
             assets.publish(self.root,"F-001")
 
+    def test_interrupted_import_can_be_abandoned(self):
+        self.setup_assets()
+        assets.request(self.root, "A-001")
+        with self.assertRaises(wt.FactoryError):  # nothing was interrupted
+            assets.abandon(self.root, "A-001", "operator")
+        with patch.object(assets, "mechanical", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            assets.ingest(self.root, "A-001", self.fixture(), "chatgpt_web", "test-session", True)
+        self.assertEqual(assets.report(self.root)["assets"][0]["status"], "ingesting")
+        self.assertEqual(assets.abandon(self.root, "A-001", "operator saw the interruption")["status"], "abandoned")
+        self.assertEqual(self.checked()["status"], "review_pending")
+
+
 if __name__=="__main__":
     unittest.main()

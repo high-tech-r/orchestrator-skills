@@ -207,15 +207,18 @@ def claim(root: Path, state: dict, task_id: str | None = None, *, kind: str = "i
         raise FactoryError("No ready task; inspect report for approvals, dependencies or locks.")
     task = candidates[0]
     record = state["records"][task["id"]]
+    repo = Path(state["repo"])
+    if not wt.clean(repo):  # before any intent: nothing was started, the task stays pending
+        raise FactoryError("Coordinator checkout is dirty; no worktree created.")
     lease = secrets.token_hex(16)
     record.update(status="provisioning", lease=lease)
     event(state, task["id"], "provisioning")
     write_state(root, state)  # durable intent before Git mutates disk
     try:
-        path = wt.provision(Path(state["repo"]), root, task["id"], task["base"])
-    except (FactoryError, OSError):
+        path = wt.provision(repo, root, task["id"], task["base"])
+    except (FactoryError, OSError) as exc:
         record.update(status="provision_failed", lease=None,
-                      reason="Provisioning failed; inspect branch/worktree before manual recovery.")
+                      reason=("Provisioning failed; inspect branch/worktree, then reset-provision. " + str(exc))[:1000])
         event(state, task["id"], "provision_failed", record["reason"])
         write_state(root, state)
         raise
@@ -279,6 +282,20 @@ def resume(root: Path, state: dict, task_id: str, evidence: str) -> dict:
             "paths": task["paths"], "lease": lease}
 
 
+def reset_provision(root: Path, state: dict, task_id: str, evidence: str) -> None:
+    """Operator only. The state lock proves no claim is provisioning right now."""
+    _, record = get_task(state, task_id)
+    if record["status"] not in ("provisioning", "provision_failed"):
+        raise FactoryError("Only an interrupted or failed provisioning can be reset.")
+    nonempty(evidence)
+    found = wt.leftovers(Path(state["repo"]), root, task_id)
+    if found:
+        raise FactoryError("Inspect and remove first: " + ", ".join(found))
+    record.update(status="pending", lease=None, reason="")
+    event(state, task_id, "provision_reset", evidence)
+    write_state(root, state)
+
+
 def approve_design(root: Path, state: dict, task_id: str, evidence: str) -> None:
     task, record = get_task(state, task_id)
     if task["tier"] != "S" or record["status"] != "pending":
@@ -331,12 +348,12 @@ def main() -> int:
     commands.add_parser("report")
     p = commands.add_parser("claim")
     p.add_argument("--task")
-    for action in ("submit", "block", "resume", "approve-design", "accept", "repin"):
+    for action in ("submit", "block", "resume", "approve-design", "accept", "repin", "reset-provision"):
         p = commands.add_parser(action)
         p.add_argument("--task", required=True)
         if action in ("submit", "block"):
             p.add_argument("--lease", required=True)
-        if action in ("resume", "approve-design", "accept", "submit", "repin"):
+        if action in ("resume", "approve-design", "accept", "submit", "repin", "reset-provision"):
             p.add_argument("--evidence", required=True)
         if action == "submit":
             p.add_argument("--head", required=True)
@@ -372,6 +389,8 @@ def main() -> int:
                         accept(root, state, args.task, args.evidence, args.human_confirmation)
                     elif args.command == "repin":
                         repin(root, state, args.task, args.base, args.evidence)
+                    elif args.command == "reset-provision":
+                        reset_provision(root, state, args.task, args.evidence)
                     output = {"status": state["records"][args.task]["status"], "id": args.task}
         print(json.dumps(output, ensure_ascii=False))
         return 0

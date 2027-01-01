@@ -85,6 +85,12 @@ class DeploymentTests(unittest.TestCase):
         d.receipt(self.record,'production',evidence(env='production',rid=456),'observed production health')
         self.assertEqual(self.record['state'],'production_verified')
 
+    def test_wrong_run_id_can_be_corrected_or_withdrawn(self):
+        self.approve();self.dispatch();self.api.status.side_effect=FactoryError('HTTP 404')
+        with self.assertRaises(FactoryError): d.poll(self.record,self.api)
+        d.reconcile(self.record,456,'operator found the typo');self.assertEqual(self.record['run_id'],456)
+        d.withdraw(self.record,'operator confirmed no active run');self.assertEqual(self.record['state'],'withdrawn')
+
     def test_cancel_is_not_rollback(self):
         self.approve();self.dispatch();self.api.status.return_value=('in_progress',None)
         d.cancel(self.root,self.record,self.api); self.assertEqual(self.record['state'],'cancel_requested')
@@ -154,6 +160,26 @@ class ComposeTests(unittest.TestCase):
     def test_uncertain_does_not_race_daemon(self):
         self.docker.up.side_effect=c.UncertainDocker('timeout')
         self.assertEqual(self.apply()['status'],'recovery_required');self.docker.up.assert_called_once_with(NEW)
+
+    def test_slow_download_does_not_lock_the_host(self):
+        self.docker.pull.side_effect=c.UncertainDocker('timeout')
+        self.assertEqual(self.apply()['status'],'unchanged');self.docker.up.assert_not_called()
+        self.assertEqual((self.state['phase'],self.state['current_image']),('ready',OLD))
+        self.candidate['deployment_id']='deploy2';self.docker.healthy.side_effect=[True,c.UncertainDocker('timeout')]
+        with patch('builtins.print'): self.assertEqual(self.apply()['status'],'recovery_required')
+
+    def test_operator_reconciles_only_observed_known_image(self):
+        self.docker.up.side_effect=c.UncertainDocker('timeout');self.apply()
+        def reconcile(image,evidence='host inspected'): return c.reconcile(self.root,self.state,self.cfg,image,evidence,self.docker)
+        for image,evidence in (('ghcr.io/owner/game@sha256:'+'9'*64,'x'),(NEW,'')):
+            with self.assertRaises(FactoryError): reconcile(image,evidence)
+        self.docker.healthy.return_value=False
+        with self.assertRaises(FactoryError): reconcile(NEW)
+        self.assertEqual(self.state['phase'],'recovery_required')
+        self.docker.healthy.return_value=True
+        self.assertEqual(reconcile(NEW)['status'],'reconciled')
+        saved=common.read_json(self.root/'state.json');self.assertEqual((saved['phase'],saved['current_image']),('ready',NEW))
+        with self.assertRaises(FactoryError): reconcile(NEW)
 
     def test_pull_failure_preserves_baseline(self):
         self.docker.pull.side_effect=FactoryError('revision mismatch')

@@ -2,10 +2,13 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -136,6 +139,32 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(self.call(bundle,"release","--invalid").returncode,2)
         with patch.object(m.subprocess,"run") as runner, self.assertRaises(m.ModuleError): m.run(bundle,"arbitrary",[])
         runner.assert_not_called()
+
+    def test_interrupt_waits_for_the_childs_own_cleanup(self):
+        bundle = self.root / "slow"; (bundle / "scripts").mkdir(parents=True)
+        (bundle / "scripts/w.py").write_text(
+            "import pathlib, signal, sys, time\nbase = pathlib.Path(sys.argv[1])\n"
+            "def stop(*_): raise KeyboardInterrupt\n"
+            "for s in (signal.SIGTERM, signal.SIGHUP): signal.signal(s, stop)\n"
+            "try:\n    (base / 'started').touch(); time.sleep(20)\n"
+            "except KeyboardInterrupt:\n    time.sleep(1); (base / 'cleaned').touch(); sys.exit(7)\n")
+        program = ("import sys; from pathlib import Path; import factory_modules as m\n"
+                   "m.verify = lambda b: {'commands': {'w': {'path': 'scripts/w.py'}}}\n"
+                   "sys.exit(m.run(Path(sys.argv[1]), 'w', [sys.argv[2]]))")
+        running = []
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            out = self.root / number.name; out.mkdir()
+            running.append((number, out, subprocess.Popen([sys.executable, "-B", "-c", program, str(bundle), str(out)],
+                            cwd=m.SOURCE / "scripts", start_new_session=True)))
+        for number, out, process in running:
+            limit = time.monotonic() + 10
+            while not (out / "started").exists() and time.monotonic() < limit: time.sleep(0.02)
+            # A terminal sends Ctrl-C to the whole group; a plain kill reaches only the parent.
+            os.killpg(process.pid, number) if number == signal.SIGINT else process.send_signal(number)
+        for number, out, process in running:
+            with self.subTest(number=number):
+                self.assertEqual(process.wait(timeout=15), 7)
+                self.assertTrue((out / "cleaned").exists())
 
 
 if __name__ == "__main__": unittest.main()

@@ -299,6 +299,18 @@ def ingest(root, aid, source, surface, session_ref, subscription_confirmed, orig
                 "sha256": record["sha256"], "check": record["check"]}
 
 
+def abandon(root, aid, evidence):
+    """Operator only. The lock proves that no import is running any more."""
+    text(evidence)
+    with locked(root) as (folder, data):
+        _, rec = get(data, aid)
+        if rec["status"] != "ingesting":
+            raise FactoryError("Only an interrupted import can be abandoned.")
+        rec.update(status="rejected", reason="Interrupted import; candidate retained for inspection.", review_evidence=evidence)
+        save(folder, data)
+        return {"id": aid, "status": "abandoned"}
+
+
 def verify_candidate(folder, item, rec, expected):
     path = candidate_file(folder, item, rec)
     sha(expected)
@@ -431,6 +443,9 @@ def main():
         a.add_argument("--asset", required=True)
         a.add_argument("--sha256", required=True)
         a.add_argument("--evidence", required=True)
+    a = sub.add_parser("abandon", help="Give up an interrupted import so that a new request is possible.")
+    a.add_argument("--asset", required=True)
+    a.add_argument("--evidence", required=True)
     a = sub.add_parser("publish")
     a.add_argument("--feature", required=True)
     a.add_argument("--max-pending-reviews", type=int, default=3)
@@ -449,6 +464,8 @@ def main():
                             args.subscription_only_confirmed, args.original, args.conversion)
         elif args.command in ("approve", "reject"):
             result = review(root, args.asset, args.sha256, args.evidence, args.command == "approve")
+        elif args.command == "abandon":
+            result = abandon(root, args.asset, args.evidence)
         elif args.command == "publish":
             result = publish(root, args.feature, args.max_pending_reviews)
         else:

@@ -1,6 +1,7 @@
 """Launcher tests use fake CLI adapters plus actual subprocesses and Git."""
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -293,6 +294,81 @@ class LauncherTests(unittest.TestCase):
             "is_error": False, "permission_denials": [{"tool_name": "Bash"}],
             "structured_output": {"status": "ready", "detail": "not really"}}))
         self.assertEqual(launcher.Adapter("claude").result(folder)["status"], "blocked")
+
+    def test_closed_terminal_and_kill_stop_workers_normally(self):
+        for number in (signal.SIGHUP, signal.SIGTERM):
+            with self.subTest(number=number):
+                self.setUp()
+                self.initialize(self.task("F-001"))
+                folder = self.root / "signalled"
+                folder.mkdir(mode=0o700)
+                before = signal.getsignal(number)
+                def sender():
+                    limit = time.monotonic() + 4
+                    while time.monotonic() < limit and not (folder / "F-001/stdout.log").exists():
+                        time.sleep(0.02)
+                    os.kill(os.getpid(), number)
+                    os.kill(os.getpid(), number)  # terminal and parent may both send it
+                FakeAdapter.behaviors, FakeAdapter.unavailable = {"F-001": "timeout"}, set()
+                thread = threading.Thread(target=sender)
+                with patch.object(launcher, "Adapter", FakeAdapter):
+                    with launcher.stop_signals():  # a missing handler must fail this test, not end the run
+                        thread.start()
+                        r = launcher.supervise(self.root, self.plan(worker_seconds=6), folder)
+                thread.join()
+                self.assertEqual((r["status"], r["tasks"]["F-001"]), ("finished", "stopped"))
+                self.assertEqual(self.report()["F-001"]["status"], "blocked")
+                self.assertEqual(signal.getsignal(number), before)
+
+    def test_turn_limit_is_not_a_provider_failure(self):
+        self.initialize(self.task("F-001", provider="claude"), self.task("F-002", ("src/b.txt",), provider="claude"), parallel=1)
+        original = FakeAdapter.command
+        def command(adapter, directory):
+            if directory.name == "F-001":
+                return [sys.executable, "-c", "print('{\"type\":\"result\",\"subtype\":\"error_max_turns\",\"is_error\":true}'); raise SystemExit(1)"]
+            return original(adapter, directory)
+        with patch.object(FakeAdapter, "command", command):
+            r = self.run_fake(self.plan())
+        self.assertEqual(r["tasks"], {"F-001": "turn_limit", "F-002": "submitted"})
+        self.assertEqual(r["provider_holds"], [])
+
+    def test_long_summary_is_shortened_not_rejected(self):
+        value = launcher.result_value({"status": "ready", "detail": "x" * 1200})
+        self.assertEqual(len(value["detail"]), 1000)
+        for bad in ("", " ", None, 5):
+            with self.assertRaises(launcher.FactoryError):
+                launcher.result_value({"status": "ready", "detail": bad})
+
+    def test_operator_learns_why_a_start_or_result_was_refused(self):
+        self.initialize(self.task("F-001"), self.task("F-002", ("src/b.txt",)))
+        original = FakeAdapter.command
+        def command(adapter, directory):
+            if directory.name == "F-002":
+                raise launcher.FactoryError("executable is missing")
+            return original(adapter, directory)
+        with patch.object(FakeAdapter, "command", command):
+            r = self.run_fake(self.plan(), {"F-001": "escape"})
+        self.assertEqual(r["tasks"], {"F-001": "checkpoint_or_result_rejected", "F-002": "launch_rejected"})
+        rows = self.report()
+        self.assertIn("outside the approved scope", rows["F-001"]["reason"])
+        self.assertIn("executable is missing", rows["F-002"]["reason"])
+        self.assertEqual(len(list(self.root.glob("run-*/F-00?-errors.txt"))), 2)
+
+    def test_project_hooks_run_only_for_native_workers(self):
+        for hooks in (True, False):
+            with self.subTest(hooks=hooks):
+                self.setUp()
+                marker = self.home / "hook-ran"
+                hook = self.repo / ".git/hooks/pre-commit"
+                hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+                hook.chmod(0o755)
+                self.initialize(self.task("F-001"))
+                claim = self.claim()
+                (Path(claim["worktree"]) / "src/a.txt").write_text("written by the worker")
+                with scheduler.locked(self.root) as state:
+                    launcher.checkpoint(self.root, state, claim, "test", hooks=hooks)
+                self.assertEqual(marker.exists(), hooks)
+                self.assertEqual(self.report()["F-001"]["status"], "submitted")
 
 
 if __name__ == "__main__":

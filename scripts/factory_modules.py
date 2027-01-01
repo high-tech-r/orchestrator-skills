@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import stat
 import subprocess
 import sys
@@ -322,7 +323,28 @@ def run(bundle, command, args):
     # No shell, arbitrary executable or path in config. Ignore PYTHONPATH/user
     # site and avoid writing bytecode into immutable bundle. Real operations
     # still require all original authorization flags and credentials.
-    return subprocess.run([sys.executable, "-B", "-E", "-s", str(script), *args], check=False).returncode
+    # The child does its own cleanup (stopping workers, saving state), so never kill it:
+    # Ctrl-C reaches it through the terminal, other stop signals are passed on.
+    waiting, child = [], None
+
+    def forward(number, _):
+        if child is None:
+            waiting.append(number)
+        else:
+            child.send_signal(number)
+
+    previous = {}
+    try:
+        for number, handler in ((signal.SIGINT, lambda *_: None), (signal.SIGTERM, forward), (signal.SIGHUP, forward)):
+            if signal.getsignal(number) != signal.SIG_IGN:
+                previous[number] = signal.signal(number, handler)
+        child = subprocess.Popen([sys.executable, "-B", "-E", "-s", str(script), *args])
+        for number in waiting:
+            child.send_signal(number)
+        return child.wait()
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
 
 
 def main(argv=None):

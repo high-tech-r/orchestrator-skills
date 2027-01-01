@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -185,6 +186,22 @@ class InfrastructureTests(unittest.TestCase):
         out=subprocess.run([sys.executable,"-B",str(bundle/"scripts/factory_infrastructure.py"),"--help"],capture_output=True)
         self.assertEqual(out.returncode,0,out.stderr)
         self.assertFalse((bundle/"scripts/factory_launcher.py").exists())
+
+    def test_time_limit_lets_the_engine_save_its_state(self):
+        marker = self.base / "saved"
+        self.exe.write_text("#!/usr/bin/python3\nimport pathlib, sys, time\n"
+            "try: time.sleep(30)\nexcept KeyboardInterrupt:\n"
+            "    time.sleep(0.5); pathlib.Path(%r).touch(); sys.exit(1)\n" % str(marker))
+        self.root.mkdir(mode=0o700)
+        engine = i.Engine(dict(self.value, timeout_seconds=1), self.work, self.root)
+        with self.assertRaisesRegex(i.FactoryError, "time limit"):
+            engine.run(["apply"])
+        self.assertTrue(marker.exists())
+        self.exe.write_text("#!/usr/bin/python3\nimport signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\ntime.sleep(30)\n")
+        with patch.object(i, "GRACE_SECONDS", 0.5), self.assertRaises(i.FactoryError):
+            start = time.monotonic()
+            engine.run(["apply"])
+        self.assertLess(time.monotonic() - start, 10)
 
 
 if __name__ == "__main__": unittest.main()

@@ -47,6 +47,19 @@ def path_scope(value: object) -> str:
     return value
 
 
+def tracked_path(value: object) -> str:
+    """A real file name, for example `app/[id]/page.tsx`. Approved scopes stay strict.
+
+    Such a name must never be passed to Git as a pattern: use --literal-pathspecs.
+    """
+    if not isinstance(value, str) or len(value) > 1000:
+        raise FactoryError("Invalid repository-relative file name.")
+    parts = value.split("/")
+    for part in parts:
+        path_scope(part.replace("[", "_").replace("]", "_"))
+    return value
+
+
 def within(path: str, scope: str) -> bool:
     # Git paths are case-sensitive; overlap detection separately folds case for WSL.
     return path == scope or path.startswith(scope + "/")
@@ -76,13 +89,16 @@ def canonical_dir(value: str | Path, *, require_exists: bool = True) -> Path:
     return path
 
 
-def git(repo: Path, *args: str, allow_one: bool = False) -> bytes | int:
+def git(repo: Path, *args: str, allow_one: bool = False, agent: bool = False) -> bytes | int:
     # Do not inherit GIT_DIR/GIT_WORK_TREE/GIT_CONFIG_* overrides. Existing trusted
     # repository/user config, hooks and policy remain active, never bypass them.
     env = {k: v for k, v in os.environ.items() if k in {
         "PATH", "HOME", "USER", "LOGNAME", "XDG_CONFIG_HOME", "LANG", "LC_ALL",
     }}
     env["GIT_TERMINAL_PROMPT"] = "0"
+    # Only for calls that contact the remote or sign, and never where project hooks run.
+    if agent and "SSH_AUTH_SOCK" in os.environ:
+        env["SSH_AUTH_SOCK"] = os.environ["SSH_AUTH_SOCK"]
     try:
         completed = subprocess.run(["git", "-C", str(repo), *args],
                                    env=env, capture_output=True, timeout=60, check=False)
@@ -96,8 +112,8 @@ def git(repo: Path, *args: str, allow_one: bool = False) -> bytes | int:
     return completed.stdout
 
 
-def git_text(repo: Path, *args: str) -> str:
-    output = git(repo, *args)
+def git_text(repo: Path, *args: str, agent: bool = False) -> str:
+    output = git(repo, *args, agent=agent)
     assert isinstance(output, bytes)
     try:
         return output.decode("utf-8").strip()
@@ -139,6 +155,15 @@ def branch_name(task_id: str) -> str:
 
 def worktree_path(root: Path, task_id: str) -> Path:
     return root / "worktrees" / feature_id(task_id)
+
+
+def leftovers(repo: Path, root: Path, task_id: str) -> list[str]:
+    """What an earlier provisioning attempt left behind, for the operator to inspect."""
+    path = worktree_path(root, task_id)
+    found = ["worktree " + str(path)] if path.exists() or path.is_symlink() else []
+    if git(repo, "show-ref", "--verify", "--quiet", "refs/heads/" + branch_name(task_id), allow_one=True) == 0:
+        found.append("branch " + branch_name(task_id))
+    return found
 
 
 def provision(repo: Path, root: Path, task_id: str, base: str) -> Path:
@@ -197,7 +222,7 @@ def verify_changes(repo: Path, root: Path, task_id: str, base: str,
     for i in range(0, len(records), 2):
         try:
             meta = records[i].decode("ascii").split()
-            name = path_scope(records[i + 1].decode("utf-8"))
+            name = tracked_path(records[i + 1].decode("utf-8"))
         except UnicodeError as exc:
             raise FactoryError("Unsupported filename in diff.") from exc
         if len(meta) != 5 or not meta[0].startswith(":"):

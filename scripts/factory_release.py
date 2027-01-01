@@ -146,7 +146,7 @@ def verify_source(repo, root, value):
     if hashlib.sha256(raw).hexdigest() != value["workflow_sha256"]:
         raise FactoryError("Approved workflow digest mismatch.")
     # Remote tag already pushed by the operator; API trigger does not honor branch filters.
-    lines = wt.git_text(repo, "ls-remote", "--tags", "origin", ref, ref + "^{}").splitlines()
+    lines = wt.git_text(repo, "ls-remote", "--tags", "origin", ref, ref + "^{}", agent=True).splitlines()
     entries = dict((r, sha) for sha, r in (line.split("\t") for line in lines))
     if ref not in entries or entries.get(ref + "^{}", entries[ref]) != value["commit"]:
         raise FactoryError("Remote tag missing or moved.")
@@ -270,10 +270,12 @@ def record_store(record, status, evidence):
 
 
 def reconcile(record, build_id, evidence):
-    require(record, "starting", "start_uncertain")
+    # Also from running: a mistyped or deleted build ID can never be polled to an end.
+    require(record, "starting", "start_uncertain", "running", "cancel_requested")
     ident(build_id)
     event(record, "operator_reconciled_exact_provider_build", evidence)
     record["build_id"] = build_id
+    record["provider_status"] = None
     record["state"] = "running"
 
 
@@ -284,8 +286,9 @@ def reconcile_no_build(record, evidence):
 
 
 def withdraw(record, evidence):
-    require(record, "draft", "approved", "build_finished", "test_verified", "build_failed", "production_approved", "store_submitted")
-    event(record, "operator_withdrew_no_store_rollback", evidence)
+    require(record, "draft", "approved", "running", "cancel_requested", "build_finished", "test_verified", "build_failed", "production_approved", "store_submitted")
+    unresolved = record["state"] in ("running", "cancel_requested")
+    event(record, "operator_withdrew_confirmed_no_active_build" if unresolved else "operator_withdrew_no_store_rollback", evidence)
     record["state"] = "withdrawn"
 
 

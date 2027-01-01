@@ -232,6 +232,53 @@ class FactoryTests(unittest.TestCase):
             self.initialize(self.task("F-002"))
         self.assertEqual((self.root / "state.json").read_bytes(), previous)
 
+    def test_dirty_checkout_does_not_use_up_the_task(self):
+        self.initialize(self.task("F-001"))
+        (self.repo / "note.txt").write_text("stray")
+        with self.assertRaisesRegex(wt.FactoryError, "dirty"):
+            self.claim()
+        self.assertEqual(self.report()["F-001"]["status"], "pending")
+        (self.repo / "note.txt").unlink()
+        self.assertEqual(self.claim()["id"], "F-001")
+
+    def test_operator_resets_provisioning_only_without_leftovers(self):
+        self.initialize(self.task("F-001"))
+        self.git(self.repo, "branch", "factory/F-001")
+        with self.assertRaises(wt.FactoryError):
+            self.claim()
+        self.assertEqual(self.report()["F-001"]["status"], "provision_failed")
+        def reset(evidence="operator inspected"):
+            with scheduler.locked(self.root) as state:
+                scheduler.reset_provision(self.root, state, "F-001", evidence)
+        with self.assertRaisesRegex(wt.FactoryError, "branch factory/F-001"):
+            reset()
+        self.git(self.repo, "branch", "-D", "factory/F-001")
+        with self.assertRaises(wt.FactoryError):
+            reset("")
+        reset()
+        self.claim()
+        with self.assertRaises(wt.FactoryError):  # a live task is never reset
+            reset()
+
+    def test_bracket_file_names_work_but_scopes_stay_strict(self):
+        name = "src/[id]/[[...slug]]/page.tsx"
+        self.initialize(self.task("F-001", ("src",)))
+        claim = self.claim()
+        self.submit(claim, self.commit(claim, name))
+        self.assertEqual(self.report()["F-001"]["changes"], [name])
+        for bad in ("../a", "a/../b", "/a", "a//b", "a\nb", "-x/[id]", "[id]/*"):
+            with self.subTest(bad=bad), self.assertRaises(wt.FactoryError):
+                wt.tracked_path(bad)
+        with self.assertRaises(wt.FactoryError):
+            wt.path_scope(name)
+
+    def test_ssh_agent_only_where_requested(self):
+        with patch.dict(wt.os.environ, {"SSH_AUTH_SOCK": "/agent"}), patch.object(wt.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            wt.git(self.repo, "ls-remote", agent=True)
+            wt.git(self.repo, "commit")
+        self.assertEqual(["SSH_AUTH_SOCK" in c.kwargs["env"] for c in run.call_args_list], [True, False])
+
 
 if __name__ == "__main__":
     unittest.main()
