@@ -269,7 +269,7 @@ class LauncherTests(unittest.TestCase):
         with patch.object(launcher, "Adapter", FakeAdapter):
             r = launcher.supervise(self.root, self.plan(), folder,
                 stop_requested=lambda: (folder / "F-001/stdout.log").exists())
-        self.assertEqual(r["tasks"]["F-001"], "stopped")
+        self.assertEqual(r["tasks"], {"F-001": "stopped", "F-002": "not_started"})
         self.assertEqual(self.report()["F-002"]["status"], "pending")
 
     def test_adapter_auth_and_flags(self):

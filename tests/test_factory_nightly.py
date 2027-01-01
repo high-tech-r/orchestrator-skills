@@ -133,6 +133,7 @@ class NightlyTests(unittest.TestCase):
             return {"status": "finished", "tasks": {"F-001": "stopped"}, "started": 0, "provider_holds": []}
         result = self.run_tick(supervisor=supervisor)
         self.assertEqual(result["status"], "finished")
+        self.assertIn("一時停止", result["detail"])
         self.assertEqual(self.run_tick(SECOND)["status"], "paused")
 
     def test_absolute_window_cutoff_callback(self):
@@ -146,6 +147,14 @@ class NightlyTests(unittest.TestCase):
             return {"status": "finished", "tasks": {"F-001": "stopped"}, "started": 0, "provider_holds": []}
         result = nightly.tick(self.root, now=lambda: current[0], backend_factory=Mock(return_value=object()), supervisor=supervisor)
         self.assertEqual(result["status"], "finished")
+        self.assertIn("終了時刻", result["detail"])
+
+    def test_report_names_normal_end_and_work_that_never_began(self):
+        self.initialize(self.task("F-001"), self.task("F-002", ("src/b.txt",)))
+        self.arm()
+        result = self.run_tick(outcomes={"F-001": "stopped", "F-002": "not_started"})
+        self.assertIn("実行を終えました", result["detail"])
+        self.assertIn("未着手", result["tasks"][1]["next_action"])
 
     def test_provider_hold_continues_other_provider_next_night(self):
         self.initialize(self.task("F-001", provider="claude"), self.task("F-002", ("src/b.txt",)))
