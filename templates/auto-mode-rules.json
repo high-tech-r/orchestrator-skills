@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "AI Orchestrator フレームワーク推奨の auto mode 分類器ルール（opt-in）。",
+    "Software Factory が推奨する auto mode 分類器ルール（opt-in）。",
     "置き場所は ~/.claude/settings.json（または managed settings）のみ。プロジェクトの .claude/settings.json では読まれない。",
     "導入: python3 scripts/apply_posture.py --install-auto-mode-rules ／ 除去: --remove-auto-mode-rules",
     "各エントリは散文で、分類器が自然言語として読む。確定的ではないので deny フロア（.claude/hooks/policy.py）の代替にはならない。",

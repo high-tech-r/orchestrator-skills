@@ -80,8 +80,8 @@ GitHub で検査の失敗時に合流を止めるには、対象の検査を必�
 必要なのは、Claude Code、Python 3.10 以上、Git です。作ったアプリを動かすときは Docker も使います。
 
 ```bash
-git clone https://github.com/high-tech-r/orchestrator-skills.git
-cd orchestrator-skills
+git clone https://github.com/high-tech-r/software-factory.git
+cd software-factory
 claude
 ```
 
@@ -203,7 +203,7 @@ Docker を使った試験環境は WSL2（Ubuntu）の PC 1台です。Mac で�
 | 夜間運転 | cron からの起動を1回確認。上記の連続試験は手動で開始したもので、複数夜の運転は未確認 |
 | 素材 | 練習用の作業ブランチに画像・曲・効果音を各1点取り込み。3D は模擬環境での確認のみ |
 
-[試験条件・停止理由・再試験の記録](docs/factory/live-verification.md) · [Releases](https://github.com/high-tech-r/orchestrator-skills/releases)
+[試験条件・停止理由・再試験の記録](docs/factory/live-verification.md) · [Releases](https://github.com/high-tech-r/software-factory/releases)
 
 ## くわしい説明
 
@@ -215,7 +215,7 @@ Docker を使った試験環境は WSL2（Ubuntu）の PC 1台です。Mac で�
 | セキュリティの検査と設定 | [docs/security/LEVEL2_SECURITY.md](docs/security/LEVEL2_SECURITY.md) |
 | 顧客向けのセキュリティ説明 | [SECURITY.md](SECURITY.md) |
 
-うまく動かないときは、[Issue](https://github.com/high-tech-r/orchestrator-skills/issues) で教えてください。ログインの情報や、プロジェクトの中身は書かないでください。
+うまく動かないときは、[Issue](https://github.com/high-tech-r/software-factory/issues) で教えてください。ログインの情報や、プロジェクトの中身は書かないでください。
 
 ## ライセンス
 

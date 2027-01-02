@@ -92,7 +92,7 @@ cp templates/factory/systemd/factory-nightly@.service "$HOME/.config/systemd/use
 cp templates/factory/systemd/factory-nightly@.timer "$HOME/.config/systemd/user/"
 # Edit the file below with your actual absolute paths.
 cat > "$HOME/.config/orchestrator-factory/sample.env" <<'ENV'
-FACTORY_SCRIPT=/home/YOUR_USER/projects/orchestrator-skills/scripts/factory_nightly.py
+FACTORY_SCRIPT=/home/YOUR_USER/projects/software-factory/scripts/factory_nightly.py
 FACTORY_ROOT=/home/YOUR_USER/factory-sample
 ENV
 chmod 600 "$HOME/.config/orchestrator-factory/sample.env"
@@ -129,7 +129,7 @@ has to call it every five minutes. Use absolute paths; `%` must be written `\%`.
 Check that cron is running (`systemctl is-active cron`), then add one line with
 `crontab -e`, keeping any existing lines:
 ```
-*/5 * * * * /usr/bin/python3 -B /home/YOUR_USER/orchestrator-skills/scripts/factory_nightly.py --root /home/YOUR_USER/factory-sample/factory tick >> /home/YOUR_USER/factory-sample/cron.log 2>&1
+*/5 * * * * /usr/bin/python3 -B /home/YOUR_USER/software-factory/scripts/factory_nightly.py --root /home/YOUR_USER/factory-sample/factory tick >> /home/YOUR_USER/factory-sample/cron.log 2>&1
 ```
 To stop: run `pause`, then remove that line with `crontab -e`. Do not use the systemd
 timer and cron together for one factory root.

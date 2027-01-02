@@ -36,8 +36,8 @@ WSL2 では `/mnt/c` の下ではなく、ホームの下に置きます。以�
 
 ```bash
 cd "$HOME"
-git clone https://github.com/high-tech-r/orchestrator-skills.git
-cd orchestrator-skills
+git clone https://github.com/high-tech-r/software-factory.git
+cd software-factory
 python3 -m unittest discover -s tests
 docker --host unix:///var/run/docker.sock version --format '{{.Server.Version}}'
 ```
@@ -218,7 +218,7 @@ python3 scripts/factory_scheduler.py --root "$ROOT" report
 ### ターミナルを開き直したとき
 
 ```bash
-cd "$HOME/orchestrator-skills"
+cd "$HOME/software-factory"
 NS=sample
 NETWORK="factory-$NS-in"
 OUTBOUND="factory-$NS-out"
