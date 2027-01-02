@@ -36,8 +36,11 @@ because nobody *chose* it, no "conservative but auto mode" notice is shown.
 
 Contract notes:
   * A hook "allow" cannot override a settings.json `deny` or `ask` rule, so the
-    ops in permissions.ask (git push / reset --hard / rebase) still prompt in
+    ops in permissions.ask (reset --hard / rebase / push to main) still prompt in
     every posture and in auto mode — the recommended way to carve exceptions.
+  * git push: this hook answers "ask" (a prompt, in auto mode too) for protected
+    branches and for pushes it cannot read; a push to a work branch gets no
+    question from here. Posture conservative asks for every push.
   * stdout must contain at most one JSON object for this hook's process. This is
     the only PreToolUse hook that emits a decision; deny_guard emits only on a
     floor hit, l1_shadow_log stays silent.
@@ -54,11 +57,12 @@ Receipts: $L1_RECEIPTS_DIR/<YYYY-MM-DD>/l1-decisions.jsonl  (default ~/.claude/r
 import datetime
 import json
 import os
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
-    from policy import classify, match_deny, normalize_key, redact
+    from policy import PROTECTED_BRANCHES, classify, has_push, match_deny, normalize_key, push_question, redact
 except Exception:
     sys.exit(0)  # policy unavailable -> defer to declarative rules + deny_guard
 
@@ -107,6 +111,36 @@ def resolve_posture():
         return posture, True, None
     return SAFE_POSTURE, False, (f"権限ポスチャ: {path} の posture='{posture}' は不正値です。"
                                  f"{SAFE_POSTURE} にフォールバックしました。")
+
+
+def protected_branches():
+    """Built-in names, the remote's default branch, and the project's additions.
+    Additions can only tighten the rule."""
+    names = list(PROTECTED_BRANCHES)
+    try:
+        with open(os.path.join(project_dir(), ".orchestrator", "permission_posture.json"), encoding="utf-8") as f:
+            extra = (json.load(f) or {}).get("protected_branches", [])
+        names += [n for n in extra if isinstance(n, str) and n]
+    except Exception:
+        pass  # missing or broken file: resolve_posture() already reports it
+    default = git_line("symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    return names + ([default.split("/", 1)[1]] if default and "/" in default else [])
+
+
+def git_line(*args, cwd=None):
+    try:
+        done = subprocess.run(["git", *args], cwd=cwd or project_dir(), stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=3)
+        return done.stdout.strip() if done.returncode == 0 else None
+    except Exception:
+        return None
+
+
+def pushed_branch(cwd):
+    """Where a bare `git push` goes: known only when upstream and local names agree."""
+    branch = git_line("symbolic-ref", "--short", "HEAD", cwd=cwd)
+    upstream = git_line("rev-parse", "--abbrev-ref", "@{push}", cwd=cwd)
+    return branch if branch and upstream and upstream.split("/", 1)[-1] == branch else None
 
 
 def once_per_session(session_id, key):
@@ -192,6 +226,19 @@ def main():
     except Exception:
         verdict = "ask"
     rec["verdict"] = verdict
+
+    if tool == "Bash" and "push" in (ti.get("command") or ""):
+        try:
+            question = push_question(ti["command"], protected_branches(), lambda: pushed_branch(data.get("cwd")))
+            if not question and posture == "conservative" and explicit and has_push(ti["command"]):
+                question = "conservative では、すべての push を確認します"
+        except Exception:
+            question = "push の行き先を確認できませんでした"
+        if question:
+            rec.update(decision="ask", reason=question)
+            log(rec)
+            emit("ask", f"[push] {question}")
+            sys.exit(0)
 
     notice = ("⚠ " + warn) if (warn and once_per_session(session, "posture-fallback")) else None
 

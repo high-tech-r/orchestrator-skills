@@ -59,7 +59,11 @@ APP_DENY_FLOOR = [
     "Bash(git push --force *)", "Bash(git push -f *)",
     "Bash(curl * | bash)", "Bash(curl * | sh)", "Bash(wget * | bash)", "Bash(wget * | sh)",
 ]
-APP_ASK = ["Bash(git push *)", "Bash(git reset --hard *)", "Bash(git rebase *)"]
+# 作業ブランチへの push は聞かない。守るブランチかどうかは permission_gate.py が見分け、ここの規則は
+# フックが動かないときの控え（よくある書き方だけを捕まえる）
+APP_ASK = ["Bash(git push * main)", "Bash(git push * master)", "Bash(git push * staging)",
+           "Bash(git push * production)", "Bash(git push *:main)", "Bash(git reset --hard *)", "Bash(git rebase *)"]
+OLD_ASK = ["Bash(git push *)"]  # 以前の版が入れた、すべての push を聞く規則
 VALID_POSTURES = ("auto", "conservative", "balanced", "permissive")
 DEFAULT_POSTURE = "auto"  # Claude Code のネイティブ auto mode を正とする（CLAUDE.md Rule 9）
 USER_SETTINGS = os.path.expanduser("~/.claude/settings.json")
@@ -178,6 +182,9 @@ def apply(proj, posture=DEFAULT_POSTURE, posture_explicit=False):
     added_deny = [x for x in APP_DENY_FLOOR if x not in deny]
     deny.extend(added_deny)
     ask = perms.setdefault("ask", [])
+    for old in [x for x in OLD_ASK if x in ask]:
+        ask.remove(old)
+        log.append(f"  settings.json: 古い確認規則 {old} を削除（守るブランチへの push だけをフックが確認する）")
     added_ask = [x for x in APP_ASK if x not in ask]
     ask.extend(added_ask)
     _merge_hooks(d.setdefault("hooks", {}), log)

@@ -234,12 +234,34 @@ for root, _, files in os.walk(d_rcpt):
 check("redact: raw secret がレシートに存在しない", not found_secret and receipt_text != "")
 check("redact: マスク跡(***)がある", "***" in receipt_text)
 
+print("\n=== D2. push の確認は守るブランチだけ ===")
+with tempfile.TemporaryDirectory() as d_push:
+    def push_decision(command, posture="auto", mode="auto", extra=None):
+        os.makedirs(os.path.join(d_push, ".orchestrator"), exist_ok=True)
+        with open(os.path.join(d_push, ".orchestrator", "permission_posture.json"), "w", encoding="utf-8") as f:
+            json.dump({"posture": posture, **(extra or {})}, f)
+        clean = {k: v for k, v in os.environ.items() if k != "ORCH_POSTURE"}
+        code, out, _ = run(GATE, {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "push",
+                                  "permission_mode": mode, "cwd": d_push}, env=clean,
+                           extra_env={"CLAUDE_PROJECT_DIR": d_push, "L1_RECEIPTS_DIR": os.path.join(d_push, "r")})
+        return decision_of(out)
+    for p, m in (("auto", "auto"), ("permissive", "auto"), ("permissive", "default"), ("balanced", "default")):
+        check(f"{p}/{m}: main への push は聞く", push_decision("git push origin main", p, m) == "ask")
+    check("auto: 作業ブランチへの push は聞かない", push_decision("git push -u origin feat/a") is None)
+    check("auto: 行き先の分からない push は聞く", push_decision("git push --all") == "ask")
+    check("auto: プロジェクトが足したブランチは聞く",
+          push_decision("git push origin demo", extra={"protected_branches": ["demo"]}) == "ask")
+    check('auto: "*" ならすべての push を聞く',
+          push_decision("git push origin feat/a", extra={"protected_branches": ["*"]}) == "ask")
+    check("conservative: 作業ブランチへの push も聞く", push_decision("git push origin feat/a", "conservative") == "ask")
+
 print("\n=== E. settings.json 健全性 ===")
 d = json.load(open(os.path.join(ROOT, ".claude", "settings.json")))
 pre = [h["command"].split("/")[-1].rstrip('"') for h in d["hooks"]["PreToolUse"][0]["hooks"]]
 check(f"PreToolUse 順序 = deny_guard,permission_gate,l1_shadow_log  (got {pre})",
       pre == ["deny_guard.py", "permission_gate.py", "l1_shadow_log.py"])
-check("ask に git push がある", any("git push" in x for x in d["permissions"].get("ask", [])))
+check("ask に main への push がある", "Bash(git push * main)" in d["permissions"].get("ask", []))
+check("作業ブランチへの push まで聞く規則が無い", "Bash(git push *)" not in d["permissions"].get("ask", []))
 deny_rules = d["permissions"]["deny"]
 check("deny は特権ファイル限定（settings.json + hooks）",
       "Write(.claude/settings.json)" in deny_rules and "Write(.claude/hooks/**)" in deny_rules)

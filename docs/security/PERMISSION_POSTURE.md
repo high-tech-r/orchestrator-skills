@@ -16,7 +16,7 @@
 - **auto mode を正（authority）とする**。フックは auto mode の分類器と競合しない（allow を出さない）。
 - フレームワークが足すのは **deny フロア（分類器が何と言おうと拒否する操作）** と **観測レシート**。
   公式ドキュメントどおり、hook の `deny` と `permissions.deny` は auto mode でも分類器より先に効く。
-- `permissions.ask` の操作（`git push` 等）は auto mode でも**必ず人に聞く**（分類器は上書きできない）。
+- `permissions.ask` の操作と、**守るブランチ（`main`、ステージング等）への `git push`** は auto mode でも**必ず人に聞く**（分類器は上書きできない）。作業ブランチへの push は聞かない。
 
 > **重要な仕様上の制約と、その非対称性**: `permissions.defaultMode: "auto"` は**プロジェクトの `.claude/settings.json` /
 > `.claude/settings.local.json` では効かない**（書くと無効なだけでなく、`~/.claude/settings.json` の
@@ -133,11 +133,29 @@ auto mode の分類器は 2 か所から文脈を読む:
 
 ### auto / permissive でも「確認させたい」操作の作り方（フロアを触らずに）
 フックの `allow` も auto mode の分類器も settings.json の `ask`/`deny` を上書きできない。だから `permissions.ask`
-に入れた操作は **auto mode でも permissive でも必ずプロンプトが出る**。既定では次を `ask` にしている（外向き・不可逆寄りの git 操作）:
+に入れた操作は **auto mode でも permissive でも必ずプロンプトが出る**。既定では `git reset --hard` と `git rebase` を入れている。
 
+### `git push` は、守るブランチのときだけ聞く
+作業ブランチへの push は元に戻しやすく、毎回聞くと自走が止まる。一方、auto mode の分類器は**既定ブランチへの push も通す**。
+そこで `permission_gate.py` が push 先を読み、次のときだけ確認を求める（auto mode でも必ずプロンプトが出る）。
+
+| push | 確認 |
+|---|---|
+| 作業ブランチ（`git push -u origin feat/F-001`） | 聞かない |
+| `main` `master` `trunk` `develop` `staging` `stage` `stg` `production` `prod` `release` `release/*` `gh-pages`、リモートの既定ブランチ | 聞く |
+| 行き先を読み取れない（変数、`--all`、`--tags`、タグ、ブランチの削除、`bash -c` の中など） | 聞く |
+| ポスチャ `conservative` | すべて聞く |
+| 強制 push | 聞かずに拒否（deny フロア） |
+
+守るブランチを増やすには `.orchestrator/permission_posture.json` に書く。減らすことはできない。使える書き方は完全一致、`名前/*`、`"*"`。
+`"*"` はすべての push を聞く（Rule 8 で「コミットまで」と合意したプロジェクト向け）:
+
+```json
+{"posture": "auto", "protected_branches": ["demo", "customer/*"]}
 ```
-Bash(git push *)   Bash(git reset --hard *)   Bash(git rebase *)
-```
+
+`settings.json` の `Bash(git push * main)` などは、フックが動かないときの控えで、よくある書き方だけを捕まえる。
+**どちらもコマンドの文字を見るだけ**なので、確実に守るには GitHub 側のブランチ保護を併用する。`gh pr merge` による合流は、この確認の対象外。
 
 フロア（=拒否）を広げずに「確認だけさせたい」ものはここに足す。これが Rule 8（Git 役割分担）とも噛み合う
 （permissive はローカルの churn を自動承認するが、外向きの git は依然プロンプトが出る）。

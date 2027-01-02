@@ -9,6 +9,7 @@ Standard library only. Imported by deny_guard.py, l1_shadow_log.py and
 permission_gate.py.
 """
 import re
+import shlex
 
 # ---------------------------------------------------------------------------
 # HARD-DENY FLOOR
@@ -133,6 +134,106 @@ def classify(tool_name, tool_input):
                 return "auto"
         return "ask"
     return "ask"
+
+
+# ---------------------------------------------------------------------------
+# PUSH CONFIRMATION
+# A push to a work branch needs no question; a push that changes a shared or
+# deployed branch does. Auto mode's classifier lets a push to the default branch
+# through, so this is decided here. Anything not clearly a work branch is asked.
+# ---------------------------------------------------------------------------
+PROTECTED_BRANCHES = ["main", "master", "trunk", "develop", "staging", "stage", "stg",
+                      "production", "prod", "release", "release/*", "gh-pages"]
+_PUSH_TEXT = re.compile(r"\bgit\b.*\bpush\b", re.DOTALL)
+_GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
+_PUSH_PLAIN = {"-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--progress", "--no-progress",
+               "--porcelain", "-n", "--dry-run", "--atomic", "--no-atomic", "--thin", "--no-thin", "-4", "-6"}
+_ONLY_TEXT = {"echo", "printf", "grep", "rg", "cat", "sed", "head", "tail", "ls", "gh"}  # they do not run their arguments
+_BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+# Bodies of quoted here-documents that only become text: cat <<'E' > file, git commit -F - <<'E'
+_TEXT_BODY = re.compile(r"(?m)^([^\n]*\b(?:cat|commit)\b[^\n]*<<-?\s*(['\"])(\w+)\2[^\n]*)\n.*?^\s*\3[ \t]*$", re.DOTALL)
+_UNCLEAR = "push の行き先を読み取れません"
+
+
+def is_protected(branch, protected):
+    name = branch.lower()
+    return "*" in protected or any(name.startswith(p[:-1]) if p.endswith("/*") else name == p for p in (x.lower() for x in protected))
+
+
+def _commands(command):
+    """Words of each simple command. Raises ValueError on unbalanced quotes."""
+    text = _TEXT_BODY.sub(r"\1", command.replace("\\\n", " "))
+    text = re.sub(r"(?<!\S)\d*>&\d(?!\S)", " ", text)  # 2>&1
+    text = re.sub(r"(?<!\S)\d(?=>)", " ", text)        # 2>file
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";|&()<>\n")
+    lexer.whitespace, lexer.commenters, lexer.whitespace_split = " \t\r", "", True
+    words = []
+    for token in lexer:
+        if token and not token.strip(";|&()<>\n"):
+            if words:
+                yield words
+            words = []
+        else:
+            words.append(token)
+    if words:
+        yield words
+
+
+def _git(words):
+    """(subcommand, its arguments, was -C or similar used) or None when this is not git."""
+    i = 0
+    while i < len(words) and re.match(r"[A-Za-z_]\w*=", words[i]):
+        i += 1
+    if i >= len(words) or words[i] != "git":
+        return None
+    i, first = i + 1, i + 1
+    while i < len(words) and words[i].startswith("-"):
+        i += 2 if words[i] in _GIT_VALUE_OPTS else 1
+    return (words[i], words[i + 1:], i > first) if i < len(words) else None
+
+
+def has_push(command):
+    return bool(_PUSH_TEXT.search(command or ""))
+
+
+def push_question(command, protected=None, current_branch=lambda: None):
+    """Why a person must confirm this command's push, or None when there is no
+    push or every push clearly goes to a work branch."""
+    if not has_push(command):
+        return None
+    protected = PROTECTED_BRANCHES if protected is None else protected
+    try:
+        commands = list(_commands(command))
+    except ValueError:
+        return _UNCLEAR
+    moved = False  # the checked-out branch is known only while nothing changed it
+    for words in commands:
+        if "#" in words:
+            words = words[:words.index("#")]
+        git = _git(words)
+        if not git or git[0] != "push":
+            # Text may mention a push; something that could run it is asked about.
+            runs = any(has_push(w) and ("$(" in w or "`" in w) for w in words) or "`git" in words
+            if runs or (not git and has_push(" ".join(words)) and words[0] not in _ONLY_TEXT):
+                return _UNCLEAR
+            moved = moved or words[:1] in (["cd"], ["pushd"], ["popd"]) or bool(git and git[0] in ("checkout", "switch", "branch", "config"))
+            continue
+        args = [w for w in git[1] if w not in _PUSH_PLAIN]
+        if any(w.startswith(("-", "+", ":")) for w in args):
+            return "push に、確認が必要な指定（削除、全ブランチ、上書きなど）が付いています"
+        names = [w.partition(":")[2] if ":" in w else w for w in args[1:]]
+        if not names or "HEAD" in names:
+            here = None if moved or git[2] else current_branch()
+            if not here:
+                return "どのブランチへ push するか、はっきりしません"
+            names = [here if n == "HEAD" else n for n in names] or [here]
+        for name in names:
+            name = name[len("refs/heads/"):] if name.startswith("refs/heads/") else name
+            if not _BRANCH.fullmatch(name) or name.startswith("refs/") or name == "tag":
+                return _UNCLEAR
+            if is_protected(name, protected):
+                return f"守るブランチ '{name}' への push です"
+    return None
 
 
 # ---------------------------------------------------------------------------

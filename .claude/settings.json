@@ -33,7 +33,11 @@
       "Bash(wget * | sh)"
     ],
     "ask": [
-      "Bash(git push *)",
+      "Bash(git push * main)",
+      "Bash(git push * master)",
+      "Bash(git push * staging)",
+      "Bash(git push * production)",
+      "Bash(git push *:main)",
       "Bash(git reset --hard *)",
       "Bash(git rebase *)"
     ]
