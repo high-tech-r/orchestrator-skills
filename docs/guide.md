@@ -221,7 +221,7 @@ Claude Code には **auto mode**（バックグラウンドの分類器が操作
 ## ディレクトリ構成
 
 ```
-orchestrator-skills/
+software-factory/
 ├── CLAUDE.md                        # オーケストレーターのメインルール
 ├── .claude/
 │   ├── settings.json                # 権限制御（permissions.deny/ask）＋ フック発火設定（PreToolUse/PostToolUse）
