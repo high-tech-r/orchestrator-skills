@@ -259,90 +259,68 @@
 
 <script id="backlog-data" type="application/json">{
   "schema_version": 1,
-  "project": "イベント予約（デモ）",
+  "project": "イベント予約サイト（見本）",
   "updated_at": "2027-01-02",
   "items": [
     {
       "id": "F-001",
-      "name": "イベントの定員を登録する",
+      "name": "イベント一覧と残り枠の表示",
       "priority": "高",
       "tier": "B",
-      "status": "完了",
-      "summary": "主催者がイベントごとに定員を設定できる。",
+      "status": "進行中",
+      "phase": "human_review",
+      "summary": "見本のイベント3件と残り枠を一覧に出す。Docker での起動を含む",
       "acceptance": [
-        "定員に正の整数を指定できる"
+        "`docker compose up` だけで起動し、このPCのブラウザで `http://localhost:8000` を開くと一覧が表示される",
+        "起動直後の一覧に、次の見本イベントがちょうど3件表示される（定員20・申込5で「残り15人」／定員10・申込7で「残り3人」／定員8・申込8で「満席」）",
+        "残り枠は「定員 − 申込数」で計算され、1人以上なら「残りN人」、0人なら「満席」と表示される",
+        "ポートは `127.0.0.1` だけで待ち受け、ほかの端末からは接続できない"
       ],
+      "links": {
+        "requirements": "requirements.md",
+        "design": "design/F-001.md",
+        "test_spec": "test_spec/F-001.md",
+        "gate1": "consistency_report/F-001_gate1.md",
+        "gate2": "consistency_report/F-001_gate2.md",
+        "review_map": "review_map/F-001.md"
+      },
+      "notes": "review-guide まで完了。人のレビュー待ち（後追い可）。Gate 1 と Gate 2 のやり直しは各1回。Gate 3 は未実施（推奨 high）",
       "type": "feature",
       "depends_on": [],
-      "links": {},
       "created_at": "2027-01-02",
       "updated_at": "2027-01-02"
     },
     {
       "id": "F-002",
-      "name": "参加申し込みを受け付ける",
+      "name": "名前だけの申し込みと定員の管理",
       "priority": "高",
       "tier": "A",
-      "status": "完了",
-      "summary": "定員に達したイベントには新しい申し込みを受け付けない。",
+      "status": "進行中",
+      "phase": "human_review",
+      "summary": "名前だけで申し込む。同時に申し込んでも定員を超えない",
+      "acceptance": [
+        "空きのあるイベントに名前だけを入力して申し込める。入力欄は名前の1つだけである",
+        "申し込みが保存された後にだけ、受け付けたことを表示する。一覧に戻ると残り枠が1人減っている",
+        "満席のイベントには申し込み欄が出ない。直接リクエストを送っても「満席」と断られ、申込数は増えない",
+        "残り3人のイベントに20件を同時に申し込むと、成功は3件、満席による拒否は17件になり、申込数は定員の10人で止まる",
+        "空欄または空白だけの名前は断られ、理由が表示され、申込数は増えない",
+        "名前の入力欄のそばに「見本用です。本名は入力しないでください」と表示される",
+        "名前に HTML のタグを入れても、文字として表示され、実行されない",
+        "保存に失敗したときは失敗と表示し、受け付けたとは表示しない"
+      ],
       "depends_on": [
         "F-001"
       ],
+      "links": {
+        "requirements": "requirements.md",
+        "design": "design/F-002.md",
+        "test_spec": "test_spec/F-002.md",
+        "gate1": "consistency_report/F-002_gate1.md",
+        "gate2": "consistency_report/F-002_gate2.md",
+        "review_map": "review_map/F-002.md"
+      },
+      "notes": "review-guide まで完了。合流前の人のレビュー待ち（必須・未実施）。Gate 1 と Gate 2 のやり直しはなし。Gate 3 は未実施（推奨 max）",
       "type": "feature",
-      "acceptance": [],
-      "links": {},
-      "created_at": "2027-01-02",
-      "updated_at": "2027-01-02"
-    },
-    {
-      "id": "F-003",
-      "name": "イベント一覧に残り枠を表示する",
-      "priority": "高",
-      "tier": "B",
-      "status": "進行中",
-      "summary": "参加者が一覧を見て、今から申し込めるイベントを判断できるようにする。",
-      "acceptance": [
-        "定員5人で2人が申し込み済みなら「残り3人」と表示する",
-        "定員に達したら「満席」と表示する"
-      ],
-      "depends_on": [
-        "F-001",
-        "F-002"
-      ],
-      "type": "feature",
-      "links": {},
-      "created_at": "2027-01-02",
-      "updated_at": "2027-01-02"
-    },
-    {
-      "id": "F-004",
-      "name": "キャンセル分を空き枠に戻す",
-      "priority": "中",
-      "tier": "B",
-      "status": "未着手",
-      "summary": "キャンセルが確定したら残り枠を更新する。",
-      "depends_on": [
-        "F-003"
-      ],
-      "type": "feature",
-      "acceptance": [],
-      "links": {},
-      "created_at": "2027-01-02",
-      "updated_at": "2027-01-02"
-    },
-    {
-      "id": "F-005",
-      "name": "満席のイベントを非表示にする",
-      "priority": "低",
-      "tier": "C",
-      "status": "未着手",
-      "summary": "参加できるイベントだけに絞り込める。",
-      "depends_on": [
-        "F-003"
-      ],
-      "type": "feature",
-      "acceptance": [],
-      "links": {},
       "created_at": "2027-01-02",
       "updated_at": "2027-01-02"
     }

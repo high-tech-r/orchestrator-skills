@@ -1,0 +1,10 @@
+services:
+  app:
+    build: .
+    init: true
+    ports:
+      # このPCの中だけに公開する。番号は APP_PORT で変えられる
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    tmpfs:
+      # DB の置き場所。止めると消え、起動のたびに見本データから始まる
+      - /data:uid=10001,mode=0700
