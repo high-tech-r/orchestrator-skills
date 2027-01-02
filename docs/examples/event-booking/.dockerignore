@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!src
+!tests/event_booking
+**/__pycache__
